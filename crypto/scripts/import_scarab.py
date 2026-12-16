@@ -8,13 +8,17 @@ Every file is read with `git show COMMIT:path` from the Scarab repository at PAT
 commit alone, never on a working tree. Only rows whose verdict came from the reference are imported. Scarab's own
 answers are never an expected value here.
 
-`--libsodium` names the `libsodium.so` of the release closure, the library the 11.1.3 and 11.2.4 node binaries
-link: the reference image holds it at `/nix/store/1dnjshik...-libsodium-vrf-1.0.18/lib/libsodium.so.23.3.0` (see
-`crypto/dataset/oracles.json`, oracle `libsodium-vrf-1.0.18-release`). Every row whose verdict is libsodium's
+`--libsodium` names the `libsodium.so` that the `cardano-node` of the official cardano-node 11.1.3 container image
+loads (`ghcr.io/intersectmbo/cardano-node@sha256:b863d575...`, at
+`/nix/store/1dnjshik...-libsodium-vrf-1.0.18/lib/libsodium.so.23.3.0`; see `crypto/dataset/oracles.json`, oracle
+`libsodium-vrf-1.0.18-image-11.1.3`). Every row whose verdict is libsodium's
 (strict Ed25519, VRF verification, proof to output, proving, the operational certificate's signature, the Praos VRF
 certificate, the Blake2b of the VRF input and of the derived values) is run again through that library, and the
 import stops on any disagreement with the recorded verdict. The library's SHA-256 must be the one in the oracle
-table, so a run against another build cannot silently stand in for the release.
+table, so a run against another build cannot silently stand in for it.
+
+Each case lists the releases its expected value was observed on (`releases`) and those it is argued for without
+observation (`inferred_releases`: identical sources or identical compiled code, as `oracles.json` says).
 """
 from __future__ import annotations
 
@@ -27,7 +31,10 @@ import sys
 from pathlib import Path
 
 LIBSODIUM_SHA256 = "f1ea605c3d4736939ea220c79be559b8a05a99849cf13a4e652dfd98d46ace4d"
+OBSERVED_1113 = ["11.1.3"]
 BOTH = ["11.1.3", "11.2.4"]
+NATIVE = "libsodium-vrf-1.0.18-image-11.1.3"
+LENGTH = "cardano-crypto-class-length-source"
 
 
 class ImportError_(RuntimeError):
@@ -97,10 +104,10 @@ def check(condition: bool, what: str) -> None:
         raise ImportError_(f"the release library disagrees with the recorded verdict: {what}")
 
 
-def case(family, cid, operation, context, inp, expected, tags, reach, oracle, releases, source):
+def case(family, cid, operation, context, inp, expected, tags, reach, oracle, releases, source, inferred=()):
     return {"id": f"{family}/{cid}", "family": family, "operation": operation, "context": context, "input": inp,
-            "expected": expected, "tags": tags, "reachability": reach, "oracle": oracle, "releases": releases,
-            "source": source}
+            "expected": expected, "tags": tags, "reachability": reach, "oracle": oracle, "releases": list(releases),
+            "inferred_releases": list(inferred), "source": source}
 
 
 # ---------------------------------------------------------------- Ed25519, Shelley and later (strict libsodium)
@@ -139,8 +146,9 @@ def ed25519_strict(repo, rev, sodium):
             reach = "chain"
         out.append(case("ed25519-strict", cid, "ed25519.verify", {"profile": "shelley-strict"},
                         {"public_key": pk, "signature": sig, "message": msg}, expected, tags, reach,
-                        "libsodium-vrf-1.0.18-release" if reach == "chain" else "cardano-crypto-class-length",
-                        BOTH, f"scarab:fixtures/witness ({kind})"))
+                        NATIVE if reach == "chain" else LENGTH,
+                        OBSERVED_1113 if reach == "chain" else [], f"scarab:fixtures/witness ({kind})",
+                        ["11.2.4"] if reach == "chain" else BOTH))
     return out
 
 
@@ -202,7 +210,7 @@ def vrf_verify(repo, rev, sodium):
             continue
         verdict = expected[cid]
         if verdict == "MALFORMED":
-            exp, reach, oracle = {"outcome": "malformed"}, "decoder", "cardano-crypto-class-length"
+            exp, reach, oracle = {"outcome": "malformed"}, "decoder", LENGTH
         else:
             got = sodium.vrf_verify(bytes.fromhex(pk), bytes.fromhex(proof), bytes.fromhex(alpha))
             if verdict.startswith("VALID:"):
@@ -211,10 +219,12 @@ def vrf_verify(repo, rev, sodium):
             else:
                 check(got is None, f"vrf {cid}")
                 exp = {"outcome": "reject"}
-            reach, oracle = "chain", "libsodium-vrf-1.0.18-release"
+            reach, oracle = "chain", NATIVE
+        observed = oracle == NATIVE
         out.append(case("vrf-draft03-verify", cid, "vrf.draft03.verify", {},
-                        {"public_key": pk, "proof": proof, "alpha": alpha}, exp, vrf_tags(cid), reach, oracle, BOTH,
-                        "scarab:fixtures/vrf"))
+                        {"public_key": pk, "proof": proof, "alpha": alpha}, exp, vrf_tags(cid), reach, oracle,
+                        OBSERVED_1113 if observed else [], "scarab:fixtures/vrf",
+                        ["11.2.4"] if observed else BOTH))
     return out
 
 
@@ -233,8 +243,8 @@ def vrf_proof_to_output(repo, rev, sodium):
             exp = {"outcome": "reject"}
         change = cid.split("/", 1)[1]
         out.append(case("vrf-draft03-proof-to-output", cid.replace("/", "."), "vrf.draft03.proof_to_output", {},
-                        {"proof": proof}, exp, [change], "prover", "libsodium-vrf-1.0.18-release", BOTH,
-                        "scarab:fixtures/vrf-proof-to-hash"))
+                        {"proof": proof}, exp, [change], "prover", NATIVE, OBSERVED_1113,
+                        "scarab:fixtures/vrf-proof-to-hash", ["11.2.4"]))
     return out
 
 
@@ -261,7 +271,7 @@ def vrf_prove(repo, rev, sodium):
                         {"outcome": "accept", "public_key": fields["pk"], "proof": fields["pi"],
                          "output": fields["beta"]},
                         ["ietf-draft03-example" if "standard" in name else "cardano-base-generated"], "prover",
-                        "libsodium-vrf-1.0.18-release", BOTH, f"cardano-base 060819b5 test_vectors/{name}"))
+                        NATIVE, OBSERVED_1113, f"cardano-base 060819b5 test_vectors/{name}", ["11.2.4"]))
     return out
 
 
@@ -279,7 +289,7 @@ def praos_input(repo, rev, sodium):
                         {"protocol": "praos"},
                         {"slot": slot, "epoch_nonce": None if nonce == "NEUTRAL" else nonce},
                         {"outcome": "accept", "alpha": alpha}, tags or ["control"], "chain",
-                        "praos-source-blake2b-release", BOTH, "scarab:fixtures/praos/alpha.tsv"))
+                        "praos-source-blake2b", [], "scarab:fixtures/praos/alpha.tsv", BOTH))
     return out
 
 
@@ -304,8 +314,8 @@ def praos_certificate(repo, rev, sodium):
                         {"protocol": "praos"},
                         {"slot": slot, "epoch_nonce": None if nonce == "NEUTRAL" else nonce, "vrf_public_key": pk,
                          "proof": proof, "claimed_output": claimed},
-                        exp, [cid.split("/")[1]], "chain", "libsodium-vrf-1.0.18-release", BOTH,
-                        "scarab:fixtures/praos/certificates.tsv (Amaru preprod headers)"))
+                        exp, [cid.split("/")[1]], "chain", "praos-source-blake2b", [],
+                        "scarab:fixtures/praos/certificates.tsv (Amaru preprod headers)", BOTH))
     return out
 
 
@@ -322,8 +332,9 @@ def praos_derived(vrf_cases, cert_cases, sodium):
                         {"vrf_output": output},
                         {"outcome": "accept", "leader_value": str(int.from_bytes(leader, "big")),
                          "leader_value_bytes": leader.hex(), "nonce_value": nonce.hex()},
-                        ["range-2^256"], "chain", "praos-source-blake2b-release", BOTH,
-                        "cardano-ledger f649f975 cardano-protocol Praos/VRF.hs hashVRF, vrfLeaderValue, vrfNonceValue"))
+                        ["range-2^256"], "chain", "praos-source-blake2b", [],
+                        "cardano-ledger f649f975 cardano-protocol Praos/VRF.hs hashVRF, vrfLeaderValue, vrfNonceValue",
+                        BOTH))
     return out
 
 
@@ -341,7 +352,7 @@ def opcert(repo, rev, sodium):
                         {"cold_verification_key": cold, "hot_kes_verification_key": hot, "counter": counter,
                          "kes_period": start, "signature": sig},
                         {"outcome": "accept" if accept else "reject", "signable": msg}, [cid.split("/")[1]], "chain",
-                        "libsodium-vrf-1.0.18-release", BOTH, "scarab:fixtures/opcert (Amaru preprod headers)"))
+                        "opcert-source-libsodium", [], "scarab:fixtures/opcert (Amaru preprod headers)", BOTH))
     return out
 
 
@@ -355,10 +366,14 @@ def kes_verify(repo, rev):
             tags.append("period-beyond-tree")
         if int(period) >= 2 ** 32:
             tags.append("period-above-word32")
+        # The OCERT rule admits relative periods below MaxKESEvolutions (62 on mainnet and the public testnets)
+        # before KES verification, so only those can arrive in a header.
+        reach = "chain" if int(period) < 62 else "api"
         out.append(case("kes-sum6-verify", cid, "kes.sum6.verify", {},
                         {"verification_key": vk, "period": period, "message": msg, "signature": sig},
-                        {"outcome": "accept" if verdict == "VERIFIED" else "reject"}, tags, "api",
-                        "cardano-crypto-class-2.6.0.0-kes", ["11.1.3"], "scarab:fixtures/sum6/period-boundaries.tsv"))
+                        {"outcome": "accept" if verdict == "VERIFIED" else "reject"}, tags, reach,
+                        "cardano-crypto-class-2.6.0.0-kes", [], "scarab:fixtures/sum6/period-boundaries.tsv",
+                        ["11.1.3"]))
     return out
 
 
@@ -399,8 +414,8 @@ def leader(repo, rev):
                         {"outcome": "accept", "leader": r["leader"],
                          "diagnostics": {"active_slot_log": r["activeSlotLog"], "taylor_outcome": r["outcome"],
                                          "taylor_steps": r["steps"]}},
-                        tags, "chain", "cardano-ledger-f649f975-leader-harness", ["11.1.3"],
-                        "scarab:fixtures/reference/leader-threshold"))
+                        tags, "chain", "cardano-ledger-f649f975-leader-harness", [],
+                        "scarab:fixtures/reference/leader-threshold", ["11.1.3"]))
     return out
 
 
@@ -448,7 +463,7 @@ def main() -> int:
                                         "sha256": hashlib.sha256(data).hexdigest()}
     (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     total = sum(f["cases"] for f in manifest["families"].values())
-    print(f"{total} cases in {len(families)} families from {rev}; {sodium.calls} calls into the release library agreed")
+    print(f"{total} cases in {len(families)} families from {rev}; {sodium.calls} calls into the oracle library agreed")
     return 0
 
 

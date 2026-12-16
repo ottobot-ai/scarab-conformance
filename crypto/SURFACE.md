@@ -10,7 +10,7 @@ library they use. It is wider than any single implementation, Scarab included. E
 - the edge cases, each with the reason it is there: a divergence seen between implementations, or a property of
   the reference that a careful implementer would not guess;
 - its status in this dataset: **seeded** (cases exist, with their family), **planned** (no case yet; the order
-  is in [PROPOSAL.md](PROPOSAL.md#roadmap)), **adjacent** (it belongs to another dataset, named), or **out**
+  is in [PROPOSAL.md](PROPOSAL.md#8-roadmap)), **adjacent** (it belongs to another dataset, named), or **out**
   (not testable with input→output vectors; the method that would test it is named).
 
 Statements marked *to pin* are understood from the reference's design but have not yet been checked at a source
@@ -42,7 +42,7 @@ Read from the 11.1.3 and 11.2.4 release images (the binaries' embedded package i
 
 | Component | 11.1.3 | 11.2.4 | Consequence |
 |---|---|---|---|
-| libsodium (IntersectMBO fork) | libsodium-vrf 1.0.18, store path `1dnjshik…` | the same store path | Ed25519 (strict) and VRF verdicts are shared by both releases |
+| libsodium (IntersectMBO fork) | libsodium-vrf 1.0.18, statically linked | the same compiled code (138 of 139 functions identical after masking addresses) | Ed25519 (strict) and VRF verdicts carry from one release to the other. The official 11.1.3 container image's node instead loads a separately compiled shared library of the fork, the oracle here, and verdicts on it are inferred, not observed, for the archives' static copy |
 | blst | 0.3.15 | 0.3.15 | |
 | secp256k1 | 0.3.2 | 0.3.2 | |
 | cardano-crypto-class | 2.5.1.0 | 2.6.0.1 | The Haskell layer of KES, DSIGN and VRF changed; KES verdicts need re-observing for 11.2 |
@@ -65,8 +65,8 @@ verification today. It belongs in the dataset before anything adopts it (§ 7).
   **cofactorless**, checked by re-encoding [S]B − [h]A and comparing the bytes with R. So a non-canonical R can
   never verify, and a **mixed-order A is accepted** when the cofactorless equation holds.
 - **Used by**: transaction vkey witnesses, bootstrap witnesses, the operational certificate's cold signature,
-  each KES leaf, Shelley-era genesis delegation and MIR witnesses, Conway committee and DRep keys, and Plutus
-  `verifyEd25519Signature` (§ 4).
+  each KES leaf, and Plutus `verifyEd25519Signature` (§ 4). Witnesses by genesis delegates (genesis delegation,
+  MIR) and by Conway committee and DRep keys are vkey witnesses too (*to pin*: no other verifier on those paths).
 - **Edge cases**:
 
   | Case | Why | Status |
@@ -157,12 +157,12 @@ verification today. It belongs in the dataset before anything adopts it (§ 7).
 | **Praos VRF certificate** | Verify the header's proof against the input, then compare the output with the one the header claims | A wrong slot, a little-endian slot, a neutral or wrong nonce, a proof bit, a key bit, a claimed-output bit (seeded on Amaru's public preprod headers) | seeded `praos-vrf-certificate` |
 | **Leader value and nonce contribution** (Praos) | Leader: Blake2b-256("L" ‖ output) as a big-endian natural in [0, 2^256). Nonce: Blake2b-256(Blake2b-256("N" ‖ output)) | The prefixes, the double hash, big-endian | seeded `praos-vrf-derived` |
 | **TPraos VRF** (Shelley to Alonzo) | Two certificates per header, nonce and leader, over seeds `mkSeed seedEta` and `mkSeed seedL`: Blake2b-256(slot BE8 ‖ η₀) XOR a fixed seed. The leader value is the raw 64-byte output in [0, 2^512); the nonce contribution is a hash of the output (*to pin*: cardano-protocol `TPraos/BHeader.hs`) | The XOR, the two certificates, the 2^512 range | planned |
-| **Leader check** | `checkLeaderNatValue`: E34 fixed point, `ln'` via `splitLn`, then `taylorExpCmp` with an iteration bound; f = 1 handled as its own case | Values either side of 1 − (1 − f)^σ at relative 10^−3, 10^−12 and 10^−24 (decided at E34 resolution: **IEEE double gets these wrong**); f around 1 − 1/e, where `splitLn`'s exponent changes; f = 1; σ = 0; σ as an unreduced rational with parts beyond Word64 (a ledger `IndividualPoolStake`); f = (2^64 − 2)/(2^64 − 1); both ranges | seeded `leader-threshold` (490; 11.1.3) |
+| **Leader check** | `checkLeaderNatValue`: E34 fixed point, `ln'` via `splitLn`, then `taylorExpCmp` with an iteration bound; the bound reached (`MaxReached`) means not a leader. f = 1 short-circuits before any arithmetic: **every pool leads every slot, a pool of zero stake included** | Values either side of 1 − (1 − f)^σ at relative 10^−3, 10^−12 and 10^−24 (decided at E34 resolution: **IEEE double gets these wrong**); f around 1 − 1/e, where `splitLn`'s exponent changes; f = 1; σ = 0; σ as an unreduced rational with parts beyond Word64 (a ledger `IndividualPoolStake`); f = (2^64 − 2)/(2^64 − 1); both ranges. Not yet covered: a comparison that reaches `MaxReached` | seeded `leader-threshold` (490, inferred for 11.1.3); `MaxReached` planned |
 | **Operational certificate signature** | Cold Ed25519 (strict) over hot vk (32) ‖ counter (BE8) ‖ KES period (BE8): 48 bytes | Each field mutated; little-endian integers; counter 2^64 − 1 | seeded `opcert-signature` (28); the serialisation boundaries are planned |
 | OCERT rule | Counter m ≤ n ≤ m + 1, with m + 1 in Word64; the KES window c₀ ≤ kp < c₀ + MaxKESEvolutions; KES verification of the header body | The order of the checks; the window boundary (61 vs 62); the counter at 2^64 − 1 | adjacent: header-validation dataset |
 | VRF key binding | The header's VRF key hash must equal the pool's registered one | A wrong key hash; a pool not in the distribution | adjacent: header validation |
 | Header hash, previous hash, body hash | Blake2b-256 of original bytes; the body hash combines the hashes of its segments (three before Alonzo, four after) (*to pin*) | Original bytes; empty segments; segment order | adjacent: header validation (the bytes), with known answers here |
-| **Nonce evolution** | η_v′ = η_v ⭒ nonce value; ⭒ = Blake2b-256(a ‖ b), with the neutral nonce as identity; the candidate nonce frozen at the stability window; the epoch nonce from η_c and the previous epoch's last header hash, plus extra entropy before Babbage | The identity cases (neutral ⭒ x = x); the window boundary slot; extra entropy | the combinator is planned here; the windows belong to the epoch-boundary dataset |
+| **Nonce evolution** | η_v′ = η_v ⭒ nonce value; ⭒ = Blake2b-256(a ‖ b), with the neutral nonce as identity; the candidate nonce frozen at the stability window; the epoch nonce from η_c and the previous epoch's last header hash, plus extra entropy before Babbage (*to pin*: ledger `BaseTypes.hs` `⭒`, the Praos and TPraos tick rules, and the window per era) | The identity cases (neutral ⭒ x = x); the window boundary slot; extra entropy | the combinator is planned here; the windows belong to the epoch-boundary dataset |
 | Byron block signatures | Direct, heavyweight-delegated or lightweight-delegated; signed with tag and protocol magic | Each signature type; the protocol magic | planned (§ 1.2) |
 
 ## 3. Ledger: transaction evaluations
@@ -183,15 +183,15 @@ question for the ledger and CBOR datasets. They are listed so that nothing falls
 
 ## 4. Plutus builtins
 
-The builtins are part of the Plutus evaluator, which an implementation may provide more than once (Scarab: its
-own evaluator, and Scalus with its own native crypto). Each builtin has a **verdict profile** and an
+The builtins are part of the Plutus evaluator, which an implementation may provide more than once (its own
+evaluator, and a second VM with its own native crypto backends). Each builtin has a **verdict profile** and an
 **error profile**. Input that does not parse is an *evaluation failure*, not `False`. The program-level
 behaviour (costs, error propagation) belongs to the Plutus datasets; the primitive verdicts belong here, so a
 second evaluator can be checked primitive by primitive.
 
-| Builtin (from) | Verdict profile | Error profile and edge cases | Status |
+| Builtin (from; *to pin* per builtin: the Plutus version and protocol version) | Verdict profile | Error profile and edge cases | Status |
 |---|---|---|---|
-| `verifyEd25519Signature` (V1) | § 1.1, strict | key ≠ 32 or signature ≠ 64 bytes: error. Messages of any length, chosen by the script author | planned: § 1.1's cases recast as builtin calls, plus wrong lengths |
+| `verifyEd25519Signature` (V1) | § 1.1, strict: plutus-core 1.70.0.0 has one implementation, through cardano-crypto-class `Ed25519DSIGN`. Its semantics variants D and E differ only in how the message argument is typed (`CByteString`, *to pin*), not in the verdict | key ≠ 32 or signature ≠ 64 bytes: error. Messages of any length, chosen by the script author | planned: § 1.1's cases recast as builtin calls, plus wrong lengths |
 | `verifyEcdsaSecp256k1Signature` (V2, PV 7) | libsecp256k1 0.3.2 | Key: a 33-byte compressed SEC1 point that must parse (else error). Message: exactly 32 bytes (else error). Signature: 64-byte compact (r, s). **High-S is `False`** (libsecp256k1 accepts only normalised low-S). r or s of zero or at least n; a key not on the curve (*to pin*: plutus-core `Crypto/Secp256k1.hs`) | planned (Wycheproof secp256k1 sets, projected through the rules) |
 | `verifySchnorrSecp256k1Signature` (V2, PV 7) | BIP-340 via libsecp256k1 | 32-byte x-only key that must lift (else error); 64-byte signature; message of any length (*to pin*); BIP-340's own test vectors | planned |
 | `sha2_256`, `sha3_256`, `blake2b_256` (V1); `blake2b_224`, `keccak_256` (V3); `ripemd_160` (V3) | as named | Keccak vs SHA3; empty input; block-size multiples | planned |

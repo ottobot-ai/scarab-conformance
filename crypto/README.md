@@ -24,13 +24,14 @@ Write one line per case for each evaluator the implementation has: `{"id": "<cas
 `expected` other than `outcome`, `reason` and `diagnostics`. Then, with Python 3.10 or later and nothing else:
 
 ```sh
-python3 -I crypto/scripts/verify.py crypto/dataset --release 11.2.4 \
+python3 -I crypto/scripts/verify.py crypto/dataset --release 11.1.3 \
   --actual mynode=answers.jsonl --implementation mynode --out report.json
 ```
 
 With several evaluators, pass `--actual NAME=FILE` for each and `--route FAMILY=NAME` for the one each family's
-production path uses ([PROPOSAL.md § 5](PROPOSAL.md#5-implementations-with-several-evaluators)). Exit code 0 means
-every scored case was met; 1 means some failed; 2 means the answers could not be read.
+production path uses ([PROPOSAL.md § 5](PROPOSAL.md#5-implementations-with-several-evaluators)). Only cases observed on
+the release are scored unless `--include-inferred` is given (11.2.4, today, has only inferred cases). Exit code 0
+means every scored case was met; 1 means some failed; 2 means the answers could not be read or nothing applied.
 
 ## Rebuild the seed
 
@@ -38,7 +39,8 @@ every scored case was met; 1 means some failed; 2 means the answers could not be
 python3 -I crypto/scripts/import_scarab.py --scarab PATH-TO-SCARAB --rev COMMIT --libsodium PATH-TO-libsodium.so
 ```
 
-`--libsodium` must be the release's `libsodium-vrf-1.0.18` (its SHA-256 is checked; `oracles.json` names it). The
+`--libsodium` must be the `libsodium-vrf-1.0.18` that the official cardano-node 11.1.3 container image's node loads
+(its SHA-256 is checked; `oracles.json` names the image and the path). The
 import reads Scarab's fixtures at `COMMIT`, re-runs every libsodium-decided row through that library, and writes
 nothing if any row disagrees. The seed in this directory came from the commit in `manifest.json`.
 
@@ -46,5 +48,6 @@ nothing if any row disagrees. The seed in this directory came from the commit in
 
 The cases are derived from public data under Apache-2.0 and ISC licences (libsodium, Wycheproof, ed25519-speccheck,
 cardano-base, cardano-ledger, ouroboros-consensus, cardano-node, Amaru, Cardano Blueprint); their texts are in
-[licenses/](licenses). The licence of this directory as a whole is an open question
+[licenses/](licenses). The documents, schemas and scripts written for this directory are Apache-2.0, as their SPDX
+headers say. The licence of the coordinated repository the dataset moves to is an open question
 ([PROPOSAL.md § 9](PROPOSAL.md#9-open-questions-for-the-group)).

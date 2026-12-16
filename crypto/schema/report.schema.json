@@ -3,31 +3,161 @@
   "$id": "report.schema.json",
   "title": "A crypto conformance report, as scripts/verify.py writes it",
   "type": "object",
-  "required": ["version", "scenario", "release", "generated_at", "implementation", "dataset", "evaluators", "routes", "summary", "results"],
+  "required": [
+    "version",
+    "scenario",
+    "release",
+    "generated_at",
+    "implementation",
+    "dataset",
+    "evaluators",
+    "routes",
+    "summary",
+    "results",
+    "include_inferred"
+  ],
   "properties": {
-    "version": {"const": "0.1-draft"},
-    "scenario": {"const": "crypto"},
-    "release": {"type": "string", "description": "The reference release whose expectations were scored"},
-    "generated_at": {"type": "string", "format": "date-time"},
-    "implementation": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "commit": {"type": ["string", "null"]}}},
-    "dataset": {"type": "object", "required": ["manifest_sha256"], "properties": {"commit": {"type": ["string", "null"]}, "imported_from": {"type": ["object", "null"]}, "manifest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
-    "evaluators": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Every evaluator of the implementation that answered"},
-    "routes": {"type": "object", "additionalProperties": {"type": "string"}, "description": "family -> the evaluator the implementation's production path uses; that evaluator alone is scored for the family"},
+    "version": {
+      "const": "0.1-draft"
+    },
+    "scenario": {
+      "const": "crypto"
+    },
+    "release": {
+      "type": "string",
+      "description": "The reference release whose expectations were scored"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "implementation": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "dataset": {
+      "type": "object",
+      "required": [
+        "manifest_sha256"
+      ],
+      "properties": {
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "imported_from": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "manifest_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "evaluators": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "description": "Every evaluator of the implementation that answered"
+    },
+    "routes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "family -> the evaluator the implementation's production path uses; that evaluator alone is scored for the family"
+    },
     "summary": {
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "required": ["cases", "not_applicable", "scored_evaluator", "met", "by_evaluator", "internal_divergence"],
+        "required": [
+          "cases",
+          "not_applicable",
+          "scored_evaluator",
+          "met",
+          "by_evaluator",
+          "internal_divergence"
+        ],
         "properties": {
-          "cases": {"type": "integer", "minimum": 0},
-          "not_applicable": {"type": "integer", "minimum": 0},
-          "scored_evaluator": {"type": ["string", "null"]},
-          "met": {"type": "integer", "minimum": 0},
-          "by_evaluator": {"type": "object", "additionalProperties": {"type": "object", "required": ["met", "total"]}},
-          "internal_divergence": {"type": "array", "items": {"type": "string"}, "description": "Case ids on which two evaluators of the implementation answered differently"}
+          "cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "not_applicable": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scored_evaluator": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "met": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "by_evaluator": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "met",
+                "total"
+              ]
+            }
+          },
+          "internal_divergence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Case ids on which two evaluators of the implementation answered differently"
+          }
         }
       }
     },
-    "results": {"type": "object", "additionalProperties": {"type": "object", "additionalProperties": {"oneOf": [{"const": true}, {"type": "string"}]}}, "description": "evaluator -> case id -> true when met, else a diagnostic"}
+    "results": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "oneOf": [
+            {
+              "const": true
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "description": "evaluator -> case id -> true when met, else a diagnostic"
+    },
+    "include_inferred": {
+      "type": "boolean",
+      "description": "Whether cases only inferred for the release were scored"
+    }
   }
 }

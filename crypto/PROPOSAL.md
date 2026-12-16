@@ -19,9 +19,9 @@ oracle rules are all open to change.
    links the reference's C code, and a port has to match it bit for bit, including properties of the reference
    that an RFC would not suggest. (Example, seeded: the release accepts a KES signature from the last leaf at any
    period from 63 up, because the leaf's period check is an `assert` that optimised builds drop.)
-4. **The group's catalogue lists no implementation-independent corpus for cryptography.** Its scope table places
-   VRF, KES, Ed25519, the operational certificate and the leader threshold at the *dataset* level (inputs →
-   verdict and output bytes, no cluster). This proposal fills that row.
+4. **No implementation-independent corpus exists for it yet.** The public catalogue of conformance areas lists
+   none for cryptography. These checks need no running network: each is a function from bytes to a verdict and
+   output bytes, which a dataset captures completely.
 
 ## 2. Principles
 
@@ -29,10 +29,11 @@ oracle rules are all open to change.
    ([`dataset/oracles.json`](dataset/oracles.json)), and every oracle has a *tier*: release-native,
    release-package, source-construction or reference-harness. A case whose only source is an alternative
    implementation's answer is not admitted, however good the implementation.
-2. **Keyed by release.** A case lists the reference releases its expectation is confirmed for. The native
-   libraries of 11.1.3 and 11.2.4 are the same, but the Haskell crypto packages are not
-   ([SURFACE.md § 0](SURFACE.md#what-the-releases-link)), so a family is claimed for a release only once observed
-   there.
+2. **Keyed by release, observed apart from inferred.** A case lists the releases whose own code produced its
+   expected value (`releases`), and separately the releases it is only argued for (`inferred_releases`), with the
+   argument in `oracles.json`: identical sources, or identical compiled code. The two releases link different
+   Haskell crypto packages ([SURFACE.md § 0](SURFACE.md#what-the-releases-link)), and even their native libsodium
+   is a separate compilation from the one this seed was checked on. Scoring takes observed cases by default.
 3. **Keyed by context.** The profile is part of the case (`context.profile`, `context.protocol`). The same bytes
    under Byron and under Shelley are two cases with two answers.
 4. **Reachability is stated, not used as an excuse.** Each case says how an input can arrive:
@@ -61,7 +62,7 @@ One JSON object per line in `dataset/<family>/cases.jsonl` ([schema](schema/case
  "input": {"public_key": "…", "signature": "…", "message": "…"},
  "expected": {"outcome": "accept"},
  "tags": ["speccheck", "speccheck-3"], "reachability": "chain",
- "oracle": "libsodium-vrf-1.0.18-release", "releases": ["11.1.3", "11.2.4"],
+ "oracle": "libsodium-vrf-1.0.18-image-11.1.3", "releases": ["11.1.3"], "inferred_releases": ["11.2.4"],
  "source": "scarab:fixtures/witness (published-adversarial-target-observation)"}
 ```
 
@@ -69,7 +70,7 @@ One JSON object per line in `dataset/<family>/cases.jsonl` ([schema](schema/case
 
 | Outcome | Meaning | Which layer of the reference yields it |
 |---|---|---|
-| `accept` | The input is valid, and the expected output fields (`output`, `alpha`, `signable`, `leader`, …) are what the reference computes | the primitive or derivation |
+| `accept` | The input is valid, and the expected output fields (`output`, `alpha`, `signable`, `leader`, …) are what the reference computes. Outputs are scored only on accepted cases | the primitive or derivation |
 | `reject` | The input is well-formed and refused | the primitive (the native call returned failure) |
 | `malformed` | The input has the wrong shape (a length) and never reaches the primitive | the Haskell deserialiser, or on chain the CBOR decoder |
 
@@ -81,10 +82,16 @@ legitimately in how they report, and the reference's error text is not part of t
 
 [`scripts/import_scarab.py`](scripts/import_scarab.py) builds the seed from the reference observations held by a
 Scarab commit (read with `git show COMMIT:path`, so a working tree cannot leak in). It then **re-runs every row
-that libsodium decides through the release's own libsodium** (`libsodium-vrf-1.0.18`, the same build in the
-11.1.3 and 11.2.4 images, checked by SHA-256) and refuses to write anything on a single disagreement. The current
-seed made 4,457 such calls and all agreed. This upgrades Scarab's original evidence, which came from a source
-build of the fork, to the library the releases ship.
+that libsodium decides through the libsodium that the official cardano-node 11.1.3 container image's node loads**
+(checked by SHA-256), and refuses to write anything on a single disagreement. The current seed made 4,457 such
+calls, and all agreed. Scarab's original evidence came from a source build of the fork, so each of these rows has
+now been observed on two builds.
+
+The release archives link libsodium statically. The 11.1.3 and 11.2.4 archive binaries carry the same compiled
+libsodium (138 of 139 functions identical after masking addresses). That build is compiled separately from the
+container image's library (79 of 109 functions identical; the others differ in inlining). So these rows are
+*observed* for 11.1.3, through its official image, and *inferred* for 11.2.4. Calling the functions statically
+linked into the archive binaries themselves would close that gap; it is in the roadmap.
 
 The other oracles are weaker, and the dataset says so (`oracles.json`, `limits`):
 
@@ -100,16 +107,16 @@ left out: they test the native ABI, and no chain input or language-neutral encod
 
 ## 5. Implementations with several evaluators
 
-An implementation may hold more than one evaluator for the same primitive. Scarab, for example, is gaining Scalus
-as a second Plutus VM, which brings its own native crypto: libsodium, libsecp256k1 and blst through
-scalus-crypto-jni, next to Scarab's JVM Ed25519, Bouncy Castle secp256k1 and blst through jblst. The dataset and
-its reports treat this as a first-class case:
+An implementation may hold more than one evaluator for the same primitive: its own code next to a native
+library, or a second Plutus VM that brings its own crypto backends. The dataset and its reports treat this as a
+first-class case:
 
 - Each evaluator answers in its own file: `--actual NAME=FILE` to [`scripts/verify.py`](scripts/verify.py).
 - The implementation **declares the evaluator its production path uses** for each family: `--route
-  FAMILY=EVALUATOR`. Only that evaluator is scored for the family, so a node cannot take the best of several.
+  FAMILY=EVALUATOR`. Only that evaluator is scored for the family, so a node cannot take the best of several. A
+  family answered by more than one evaluator without a route is refused.
 - Every other evaluator is scored too, and reported beside the routed one.
-- **Internal divergence** is listed: every case on which two evaluators of the same implementation answer
+- **Internal divergence** is listed: every case that two evaluators of the same implementation both answered,
   differently. If an operator can switch evaluators by configuration, two nodes of the same implementation can
   disagree with each other, which is a fork risk of its own. Internal divergence on any `chain` case should
   block offering the switch for block validation.
@@ -118,19 +125,19 @@ A sketch of how the report records this ([schema](schema/report.schema.json)). `
 planned family of builtin cases:
 
 ```json
-{"scenario": "crypto", "release": "11.2.4",
- "evaluators": ["scarab", "scalus"],
- "routes": {"ed25519-strict": "scarab", "plutus-ed25519": "scalus"},
- "summary": {"ed25519-strict": {"scored_evaluator": "scarab", "met": 2219, "cases": 2219,
-             "by_evaluator": {"scarab": {"met": 2219, "total": 2219}, "scalus": {"met": 2219, "total": 2219}},
+{"scenario": "crypto", "release": "11.1.3", "include_inferred": false,
+ "evaluators": ["own", "native"],
+ "routes": {"ed25519-strict": "own", "plutus-ed25519": "native"},
+ "summary": {"ed25519-strict": {"scored_evaluator": "own", "met": 2207, "cases": 2207,
+             "by_evaluator": {"own": {"met": 2207, "total": 2207}, "native": {"met": 2207, "total": 2207}},
              "internal_divergence": []}},
- "results": {"scarab": {"ed25519-strict/speccheck-3": true}, "scalus": {}}}
+ "results": {"own": {"ed25519-strict/speccheck-3": true}, "native": {}}}
 ```
 
-The two evaluators currently differ in surface: Scalus's crypto serves only the Plutus builtins, while consensus
-crypto (VRF, KES, the operational certificate) and ledger witnesses stay on one implementation. A family
-therefore has a second evaluator only where one exists. The Plutus builtin families (SURFACE.md § 4) are the
-first place both answer.
+Evaluators need not cover the same surface. A second Plutus VM's crypto serves the Plutus builtins only, while
+consensus crypto (VRF, KES, the operational certificate) and ledger witnesses stay on one implementation. A family
+has a second evaluator only where one exists, so the mechanism matters first for the Plutus builtin families
+(SURFACE.md § 4), which are not seeded yet.
 
 ## 6. What a pass establishes
 
@@ -144,21 +151,21 @@ first place both answer.
 
 ## 7. The seed
 
-| Family | Cases | Outcomes | Oracle tier | Releases |
-|---|--:|---|---|---|
-| `ed25519-strict` | 2,219 | 1,121 accept, 1,086 reject, 12 malformed | release-native | 11.1.3, 11.2.4 |
-| `ed25519-byron` | 2,788 | 2,337 accept, 439 reject, 12 malformed | release-package | 11.1.3 |
-| `vrf-draft03-verify` | 2,039 | 3 accept, 2,018 reject, 18 malformed | release-native | 11.1.3, 11.2.4 |
-| `vrf-draft03-proof-to-output` | 105 | 63 accept, 42 reject | release-native | 11.1.3, 11.2.4 |
-| `vrf-draft03-prove` | 7 | 7 accept | release-native | 11.1.3, 11.2.4 |
-| `praos-vrf-input` | 15 | 15 accept | source-construction | 11.1.3, 11.2.4 |
-| `praos-vrf-certificate` | 18 | 4 accept, 14 reject | release-native | 11.1.3, 11.2.4 |
-| `praos-vrf-derived` | 7 | 7 accept | source-construction | 11.1.3, 11.2.4 |
-| `opcert-signature` | 28 | 4 accept, 24 reject | release-native | 11.1.3, 11.2.4 |
-| `kes-sum6-verify` | 9 | 6 accept, 3 reject | release-package | 11.1.3 |
-| `kes-sum6-keygen` | 6 | 6 accept | release-package | 11.1.3 |
-| `leader-threshold` | 490 | 490 computed (leader true or false) | reference-harness | 11.1.3 |
-| **Total** | **7,731** | | | |
+| Family | Cases | Outcomes | Oracle tier | Observed for | Inferred for |
+|---|--:|---|---|---|---|
+| `ed25519-strict` | 2,219 | 1,121 accept, 1,086 reject, 12 malformed | release-native (malformed: source) | 11.1.3 (2,207) | 11.2.4; both for the 12 malformed |
+| `ed25519-byron` | 2,788 | 2,337 accept, 439 reject, 12 malformed | release-package | 11.1.3 | — |
+| `vrf-draft03-verify` | 2,039 | 3 accept, 2,018 reject, 18 malformed | release-native (malformed: source) | 11.1.3 (2,021) | 11.2.4; both for the 18 malformed |
+| `vrf-draft03-proof-to-output` | 105 | 63 accept, 42 reject | release-native | 11.1.3 | 11.2.4 |
+| `vrf-draft03-prove` | 7 | 7 accept | release-native | 11.1.3 | 11.2.4 |
+| `praos-vrf-input` | 15 | 15 accept | source-construction | — | 11.1.3, 11.2.4 |
+| `praos-vrf-certificate` | 18 | 4 accept, 14 reject | source-construction | — | 11.1.3, 11.2.4 |
+| `praos-vrf-derived` | 7 | 7 accept | source-construction | — | 11.1.3, 11.2.4 |
+| `opcert-signature` | 28 | 4 accept, 24 reject | source-construction | — | 11.1.3, 11.2.4 |
+| `kes-sum6-verify` | 9 | 6 accept, 3 reject | release-package (2.6.0.0) | — | 11.1.3 |
+| `kes-sum6-keygen` | 6 | 6 accept | release-package | 11.1.3 | — |
+| `leader-threshold` | 490 | 490 computed (leader true or false) | reference-harness | — | 11.1.3 |
+| **Total** | **7,731** | | | | |
 
 [`dataset/manifest.json`](dataset/manifest.json) holds the counts, each file's SHA-256 and the Scarab commit the
 seed was imported from.
@@ -171,8 +178,10 @@ In order, with the reason for each place:
    secp256k1, the hashes, BLS12-381. The surface is open to script authors, it is where a second evaluator
    exists, and its error profile (error vs `False`) is subtle. To be coordinated with the Plutus datasets so
    that the same case is not owned twice.
-2. **A Haskell oracle harness** calling the released packages directly, built per release (11.1.3, 11.2.x and
-   the Leios testnet build). It would replace the leader-check harness's repeated body, re-observe Byron and KES
+2. **Observed oracles for every release.** First, call the libsodium functions statically linked into each
+   release archive's binary, which turns the libsodium rows' 11.2.4 inference into an observation. Then a
+   Haskell oracle harness calling the released packages directly, built per release (11.1.3, 11.2.x and the
+   Leios testnet build). It would replace the leader-check harness's repeated body, re-observe Byron and KES
    for 11.2, re-observe Scarab's 17,332 model-derived KES mutations, and produce the KES level boundaries.
 3. **TPraos** (Shelley to Alonzo): the seeds and the 2^512 leader range. Any node that syncs from genesis needs it.
 4. **Byron signed bytes**: signing tags with protocol magic, delegation certificates, redeem witnesses, extended
@@ -185,14 +194,17 @@ In order, with the reason for each place:
 
 1. **Release targeting.** Which releases should expectations be confirmed for: every release in use on mainnet,
    or the latest only? This dataset keys every case by release; the CBOR dataset has had the same question.
-2. **How much should `api`-reachable cases weigh?** For example, a node that bounds the VRF alpha far above the
+2. **Should `malformed` and `reject` be told apart?** On chain a wrong length is refused by the CBOR decoder,
+   and the reference never runs the primitive on it. Requiring `malformed` asks implementations to mirror where
+   the reference refuses; scoring both as "refused" asks only that they refuse.
+3. **How much should `api`-reachable cases weigh?** For example, a node that bounds the VRF alpha far above the
    32 bytes the chain uses differs from the reference only on inputs the chain cannot carry.
-3. **Bug-compatibility.** Where the reference's behaviour comes from a build property (the KES `assert`), should
+4. **Bug-compatibility.** Where the reference's behaviour comes from a build property (the KES `assert`), should
    the dataset require the release's behaviour, or mark the case `unspecified` and raise the question upstream?
    This draft requires the release's behaviour, the only observable reference.
-4. **Ownership across datasets.** Primitive-level Plutus builtin cases here, and program-level ones in the Plutus
+5. **Ownership across datasets.** Primitive-level Plutus builtin cases here, and program-level ones in the Plutus
    datasets? Hash-over-encoding questions (the script data hash, the language views) in the ledger dataset?
-5. **Multiple evaluators.** Should the shared site score the routed evaluator only, as proposed, and show
+6. **Multiple evaluators.** Should the shared site score the routed evaluator only, as proposed, and show
    internal divergence as a separate column?
-6. **Licence of the coordinated repository**, so that derived data carrying Apache-2.0 and ISC notices can move
+7. **Licence of the coordinated repository**, so that derived data carrying Apache-2.0 and ISC notices can move
    there.

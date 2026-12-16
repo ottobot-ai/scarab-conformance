@@ -3,9 +3,9 @@
 """Score one implementation's answers to the crypto dataset, for one or more of its evaluators.
 
     python3 -I crypto/scripts/verify.py crypto/dataset --release 11.2.4 \
-        --actual scarab=out/scarab.jsonl [--actual scalus=out/scalus.jsonl ...] \
-        --route ed25519-strict=scarab [--route FAMILY=EVALUATOR ...] \
-        --implementation scarab [--implementation-commit SHA] [--dataset-commit SHA] [--out report.json]
+        --actual own=out/own.jsonl [--actual native=out/native.jsonl ...] \
+        --route ed25519-strict=own [--route FAMILY=EVALUATOR ...] \
+        --implementation mynode [--implementation-commit SHA] [--dataset-commit SHA] [--out report.json]
 
 An implementation may hold several evaluators of the same primitive (its own code, a native library, a second
 Plutus VM with its own crypto). Each `--actual NAME=FILE` is one evaluator's answers, one JSON object per line:
@@ -18,13 +18,17 @@ answered it. Every other evaluator's answers are compared with the expectations 
 and every case on which two evaluators of the same implementation disagree is listed under `internal_divergence`:
 an implementation whose evaluators can be chosen by configuration can disagree with itself.
 
-`--release` selects the reference release the expectations are taken for; a case whose `releases` does not include
-it is `not_applicable` and is not counted.
+`--release` selects the reference release the expectations are taken for. By default only the cases observed on it
+are scored (`releases`); `--include-inferred` adds those argued for it without observation (`inferred_releases`).
+Any other case is `not_applicable` and is not counted.
+
+A family that more than one evaluator answers must be routed, or scoring stops with exit code 2.
 
 A case is met when the outcome is the expected one and, for an accepted case, every expected output field
 (`output`, `alpha`, `signable`, `leader`, ...) is equal; hex is compared case-insensitively. `diagnostics` and
 `reason` are informational and never scored. `unsupported` and `error` always fail. A missing answer fails.
-An answer for an id the dataset does not hold, a malformed line or a duplicate id stops scoring with exit code 2.
+An answer for an id the dataset does not hold, a malformed line, a duplicate id, or a release with no case to score
+stops scoring with exit code 2.
 Exit code 0: every scored case met; 1: some failed.
 """
 from __future__ import annotations
@@ -88,6 +92,8 @@ def judge(case: dict, answer: dict | None) -> bool | str:
         return f"{answer['outcome']}: {answer.get('reason', '')}".strip()
     if answer["outcome"] != expected["outcome"]:
         return f"outcome {answer['outcome']}, expected {expected['outcome']}"
+    if expected["outcome"] != "accept":
+        return True
     for key, value in expected.items():
         if key in UNSCORED:
             continue
@@ -109,6 +115,7 @@ def main() -> int:
     ap.add_argument("--release", required=True)
     ap.add_argument("--actual", action="append", default=[], metavar="EVALUATOR=FILE", required=True)
     ap.add_argument("--route", action="append", default=[], metavar="FAMILY=EVALUATOR")
+    ap.add_argument("--include-inferred", action="store_true")
     ap.add_argument("--implementation", default="actual")
     ap.add_argument("--implementation-commit")
     ap.add_argument("--dataset-commit")
@@ -129,7 +136,18 @@ def main() -> int:
             raise Refused(f"--route {spec}: unknown family or evaluator")
         routes[family] = name
 
-    applicable = {cid: c for cid, c in cases.items() if args.release in c["releases"]}
+    def applies(c: dict) -> bool:
+        return args.release in c["releases"] or (args.include_inferred and args.release in c["inferred_releases"])
+
+    applicable = {cid: c for cid, c in cases.items() if applies(c)}
+    if not applicable:
+        raise Refused(f"no case is {'observed or inferred' if args.include_inferred else 'observed'} for release "
+                      f"{args.release}{'' if args.include_inferred else '; --include-inferred adds the inferred ones'}")
+    for family in manifest["families"]:
+        answering = {n for n, a in evaluators.items()
+                     if any(cid in a for cid, c in applicable.items() if c["family"] == family)}
+        if len(answering) > 1 and family not in routes:
+            raise Refused(f"{family} is answered by {sorted(answering)}: name its production evaluator with --route")
     results = {name: {cid: judge(c, answers.get(cid)) for cid, c in applicable.items()
                       if any(cid in a for a in evaluators.values()) or name == routes.get(c["family"])}
                for name, answers in evaluators.items()}
@@ -139,9 +157,12 @@ def main() -> int:
         answering = sorted(n for n, a in evaluators.items() if any(cid in a for cid in ids))
         routed = routes.get(family) or (answering[0] if len(answering) == 1 else None)
         per = {n: {"met": sum(results[n].get(cid) is True for cid in ids), "total": len(ids)} for n in answering}
+        # Two evaluators diverge on a case when both answered it and the answers differ; a missing answer is
+        # a failure of that evaluator, not a divergence.
         divergent = [cid for cid in ids
-                     if len({json.dumps({k: norm(v) for k, v in sorted((evaluators[n].get(cid) or {}).items())
-                                         if k not in ("id", "reason", "diagnostics")}) for n in answering}) > 1]
+                     if len({json.dumps({k: norm(v) for k, v in sorted(evaluators[n][cid].items())
+                                         if k not in ("id", "reason", "diagnostics")})
+                             for n in answering if cid in evaluators[n]}) > 1]
         summary[family] = {"cases": len(ids), "not_applicable": manifest["families"][family]["cases"] - len(ids),
                            "scored_evaluator": routed,
                            "met": per[routed]["met"] if routed in per else 0,
@@ -149,6 +170,7 @@ def main() -> int:
     scored = [s for s in summary.values() if s["cases"]]
     report = {
         "version": "0.1-draft", "scenario": "crypto", "release": args.release,
+        "include_inferred": args.include_inferred,
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "implementation": {"name": args.implementation, "commit": args.implementation_commit},
         "dataset": {"commit": args.dataset_commit, "imported_from": manifest.get("imported_from"),
@@ -165,7 +187,8 @@ def main() -> int:
                 if s["internal_divergence"] else ""
             print(f"{family:<{width}}  {s['met']:>5}/{s['cases']:<5} by {s['scored_evaluator']}{note}")
         else:
-            print(f"{family:<{width}}  no case confirmed for {args.release} ({s['not_applicable']} not applicable)")
+            print(f"{family:<{width}}  no case for {args.release}{'' if args.include_inferred else ' observed'}"
+                  f" ({s['not_applicable']} not applicable)")
     failed = any(s["met"] != s["cases"] for s in scored)
     return 1 if failed else 0
 

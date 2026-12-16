@@ -11,21 +11,21 @@
         "malformed": 12,
         "reject": 439
       },
-      "sha256": "3cd91223cc18b6dde705d5fa411e049ca1f7f6e895f215abd25140b4ba1124dc"
+      "sha256": "14ea728d8ceeabe724b139398a14d21344b5b32a5a5d1854d90299aaaf1f3017"
     },
     "ed25519-strict": {
       "cases": 2219,
       "file": "ed25519-strict/cases.jsonl",
       "oracles": [
-        "cardano-crypto-class-length",
-        "libsodium-vrf-1.0.18-release"
+        "cardano-crypto-class-length-source",
+        "libsodium-vrf-1.0.18-image-11.1.3"
       ],
       "outcomes": {
         "accept": 1121,
         "malformed": 12,
         "reject": 1086
       },
-      "sha256": "6953a88d6571a2290cc005d702e682951aaa369d841798d25f7d0864c46c9e5d"
+      "sha256": "077e03e34a70d0d5004e92a4454d8d5bfecce5144e5184acdddaa184777e7e68"
     },
     "kes-sum6-keygen": {
       "cases": 6,
@@ -36,7 +36,7 @@
       "outcomes": {
         "accept": 6
       },
-      "sha256": "a58705a49633cd71de211bbedb10f091acb744c597e90640b2ac067fe5f4047e"
+      "sha256": "d35bc81beeb16a330be3be5bea77b0693940763b336e98eea5fadf39737f22db"
     },
     "kes-sum6-verify": {
       "cases": 9,
@@ -48,7 +48,7 @@
         "accept": 6,
         "reject": 3
       },
-      "sha256": "1096c5c96af375d62fe683163a99825526715308901f572aaa8a009406519663"
+      "sha256": "d4a71cae7ac00ab9e8bb67fb48d67110f585ce260fb2405d7b2402c4a7ab6e54"
     },
     "leader-threshold": {
       "cases": 490,
@@ -59,90 +59,90 @@
       "outcomes": {
         "accept": 490
       },
-      "sha256": "95987d875000bd7522d42299024b09362193423545783e2ef63955a7dedda156"
+      "sha256": "78a7396baf6ca46803a60af7f49fff1812bb029e53b1e991a2f7bfa7e67b5551"
     },
     "opcert-signature": {
       "cases": 28,
       "file": "opcert-signature/cases.jsonl",
       "oracles": [
-        "libsodium-vrf-1.0.18-release"
+        "opcert-source-libsodium"
       ],
       "outcomes": {
         "accept": 4,
         "reject": 24
       },
-      "sha256": "9ddf577ead6cdaa8885752d1008e69c202d42f8e733962a92ef532e04d57ba2c"
+      "sha256": "c0cbf412ed9252ce71b65eddfbb45c801cd826dd9a0e0b2032a5d6c5d594aab3"
     },
     "praos-vrf-certificate": {
       "cases": 18,
       "file": "praos-vrf-certificate/cases.jsonl",
       "oracles": [
-        "libsodium-vrf-1.0.18-release"
+        "praos-source-blake2b"
       ],
       "outcomes": {
         "accept": 4,
         "reject": 14
       },
-      "sha256": "2c0d2f24e9c0d5d3b468034ab0f408dc9cafd9ca25c4c95d38c949e52f2ab549"
+      "sha256": "dcae5d6a3a7faffb24b0daf29265938097a2156a8e01e9a247707afaeca776ce"
     },
     "praos-vrf-derived": {
       "cases": 7,
       "file": "praos-vrf-derived/cases.jsonl",
       "oracles": [
-        "praos-source-blake2b-release"
+        "praos-source-blake2b"
       ],
       "outcomes": {
         "accept": 7
       },
-      "sha256": "027a7ce87874d1603d47f0ced0432779db848cbd02536fde5b11177579a5bd26"
+      "sha256": "a2eafebb945aee921d2b657f47bc6c640d00cbdfdac7a02338258160b4f27aad"
     },
     "praos-vrf-input": {
       "cases": 15,
       "file": "praos-vrf-input/cases.jsonl",
       "oracles": [
-        "praos-source-blake2b-release"
+        "praos-source-blake2b"
       ],
       "outcomes": {
         "accept": 15
       },
-      "sha256": "6f500796ee7b965eedad356c130e1282fa20a37f153f81afacc0b33ac7534803"
+      "sha256": "434d7e35e3ae89da6b344f2de7c493f49cf00a52ed97578956babd5dee598d55"
     },
     "vrf-draft03-proof-to-output": {
       "cases": 105,
       "file": "vrf-draft03-proof-to-output/cases.jsonl",
       "oracles": [
-        "libsodium-vrf-1.0.18-release"
+        "libsodium-vrf-1.0.18-image-11.1.3"
       ],
       "outcomes": {
         "accept": 63,
         "reject": 42
       },
-      "sha256": "89adfd737800bddf4df874095152bab03419183323ad01a5808b36dbd971d4c0"
+      "sha256": "642af8e427aa5e6909f54a4d3c46841884bbda37991573c5c88382477b4cbf0e"
     },
     "vrf-draft03-prove": {
       "cases": 7,
       "file": "vrf-draft03-prove/cases.jsonl",
       "oracles": [
-        "libsodium-vrf-1.0.18-release"
+        "libsodium-vrf-1.0.18-image-11.1.3"
       ],
       "outcomes": {
         "accept": 7
       },
-      "sha256": "de5a837708fbcf9b5e34e57ef23ed4322b66d521eb74abc836b92b2e284476c1"
+      "sha256": "41b63f92a65dccf45a1b622f482c89dbc6ebb7b794fe9fd18e848df1f117ef75"
     },
     "vrf-draft03-verify": {
       "cases": 2039,
       "file": "vrf-draft03-verify/cases.jsonl",
       "oracles": [
-        "cardano-crypto-class-length",
-        "libsodium-vrf-1.0.18-release"
+        "cardano-crypto-class-length-source",
+        "libsodium-vrf-1.0.18-image-11.1.3"
       ],
       "outcomes": {
         "accept": 3,
         "malformed": 18,
         "reject": 2018
       },
-      "sha256": "1f36da3631bcf2912748b98991c7747033f20f828f31c1ede0f4caf99e4f0d3f"
+      "sha256": "b7f7db6750b535e06436b9eaf27172c60abc89ba3ffc60c435f272c1504b4cd5"
     }
   },
   "imported_from": {

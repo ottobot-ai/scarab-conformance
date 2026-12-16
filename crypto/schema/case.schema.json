@@ -3,28 +3,120 @@
   "$id": "case.schema.json",
   "title": "One case of the crypto conformance dataset (one line of dataset/<family>/cases.jsonl)",
   "type": "object",
-  "required": ["id", "family", "operation", "context", "input", "expected", "tags", "reachability", "oracle", "releases", "source"],
+  "required": [
+    "id",
+    "family",
+    "operation",
+    "context",
+    "input",
+    "expected",
+    "tags",
+    "reachability",
+    "oracle",
+    "releases",
+    "inferred_releases",
+    "source"
+  ],
   "additionalProperties": false,
   "properties": {
-    "id": {"type": "string", "pattern": "^[a-z0-9-]+/[A-Za-z0-9._^+-]+$", "description": "<family>/<name>, unique in the dataset"},
-    "family": {"type": "string", "pattern": "^[a-z0-9-]+$"},
-    "operation": {"type": "string", "description": "What the implementation computes, e.g. ed25519.verify, vrf.draft03.verify, praos.check_leader_value"},
-    "context": {"type": "object", "description": "The profile under which the operation is evaluated (profile: shelley-strict | byron-donna; protocol: praos | tpraos)"},
-    "input": {"type": "object", "description": "Bytes as lowercase hex strings; integers as decimal strings; null for an absent value such as the neutral nonce"},
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+/[A-Za-z0-9._^+-]+$",
+      "description": "<family>/<name>, unique in the dataset"
+    },
+    "family": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$"
+    },
+    "operation": {
+      "type": "string",
+      "description": "What the implementation computes, e.g. ed25519.verify, vrf.draft03.verify, praos.check_leader_value"
+    },
+    "context": {
+      "type": "object",
+      "description": "The profile under which the operation is evaluated (profile: shelley-strict | byron-donna; protocol: praos | tpraos)"
+    },
+    "input": {
+      "type": "object",
+      "description": "Bytes as lowercase hex strings; integers as decimal strings; null for an absent value such as the neutral nonce"
+    },
     "expected": {
       "type": "object",
-      "required": ["outcome"],
+      "required": [
+        "outcome"
+      ],
       "properties": {
-        "outcome": {"enum": ["accept", "reject", "malformed"]},
-        "reason": {"type": "string", "description": "informational, not scored"},
-        "diagnostics": {"type": "object", "description": "informational, not scored"}
+        "outcome": {
+          "enum": [
+            "accept",
+            "reject",
+            "malformed"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "informational, not scored"
+        },
+        "diagnostics": {
+          "type": "object",
+          "description": "informational, not scored"
+        }
       },
       "description": "Any other property is an output the implementation must reproduce exactly when the outcome is accept"
     },
-    "tags": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "The edge-case classes of SURFACE.md this case belongs to"},
-    "reachability": {"enum": ["chain", "decoder", "api", "prover"]},
-    "oracle": {"type": "string", "description": "A key of dataset/oracles.json"},
-    "releases": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Reference releases the expectation is confirmed for"},
-    "source": {"type": "string", "description": "Where the input came from"}
-  }
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "description": "The edge-case classes of SURFACE.md this case belongs to"
+    },
+    "reachability": {
+      "enum": [
+        "chain",
+        "decoder",
+        "api",
+        "prover"
+      ]
+    },
+    "oracle": {
+      "type": "string",
+      "description": "A key of dataset/oracles.json"
+    },
+    "releases": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Releases whose own released code or library produced the expected value"
+    },
+    "source": {
+      "type": "string",
+      "description": "Where the input came from"
+    },
+    "inferred_releases": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Releases the expected value is argued for (identical sources or compiled code, see oracles.json) without that observation"
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "releases": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "properties": {
+        "inferred_releases": {
+          "minItems": 1
+        }
+      }
+    }
+  ]
 }
