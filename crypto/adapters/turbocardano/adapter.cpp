@@ -4,9 +4,10 @@
 //   crypto-conformance-turbocardano <dataset-dir> <answers.jsonl>
 //
 // Each operation calls the function TurboCardano's validation path calls; README.md names them. Lengths are
-// checked first, as the callers do, and a wrong one is `malformed`. An exception the function throws on an
-// input of the right shape means TurboCardano refuses it: `reject`, with the message as the reason. An input
-// TurboCardano's types cannot express is `unsupported`, with the reason.
+// checked first, as the callers do, and a wrong one is `malformed`. An exception counts as a refusal (`reject`,
+// with the message as the reason) only where it is caught below because TurboCardano's own caller treats it as
+// one; any other exception, or invalid input data, is `error`. An input TurboCardano's types cannot express is
+// `unsupported`, with the reason.
 
 #include <algorithm>
 #include <charconv>
@@ -14,6 +15,7 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -57,16 +59,25 @@ namespace {
     template <typename T>
     std::string to_hex(const T &b) { return to_hex(b.data(), b.size()); }
 
+    // A fault of the dataset or the adapter, never a refusal by TurboCardano: answered `error`.
+    struct adapter_fault: std::runtime_error {
+        using std::runtime_error::runtime_error;
+    };
+
     bytes hex(const json::object &input, const char *key)
     {
-        bytes out {};
         const auto *v = input.if_contains(key);
         if (!v || !v->is_string())
-            return out;
+            throw adapter_fault { std::string { "input field " } + key + " is not a string" };
         const auto s = std::string_view { v->as_string() };
-        for (size_t i = 0; i + 1 < s.size(); i += 2) {
+        if (s.size() % 2 != 0)
+            throw adapter_fault { std::string { "input field " } + key + " has an odd number of digits" };
+        bytes out {};
+        for (size_t i = 0; i < s.size(); i += 2) {
             uint8_t b = 0;
-            std::from_chars(s.data() + i, s.data() + i + 2, b, 16);
+            const auto [end, ec] = std::from_chars(s.data() + i, s.data() + i + 2, b, 16);
+            if (ec != std::errc {} || end != s.data() + i + 2)
+                throw adapter_fault { std::string { "input field " } + key + " is not hex" };
             out.push_back(b);
         }
         return out;
@@ -100,6 +111,8 @@ namespace {
         bytes out(size, 0);
         bytes raw {};
         export_bits(value, std::back_inserter(raw), 8, true);
+        if (raw.size() > size)
+            throw adapter_fault { "a leader value wider than its range" };
         std::copy(raw.begin(), raw.end(), out.end() - static_cast<std::ptrdiff_t>(raw.size()));
         return out;
     }
@@ -234,7 +247,12 @@ namespace {
             if (vk.size() != 32 || sig.size() != turbo::cardano::kes_signature<6>::size())
                 return outcome("malformed", "the lengths");
             const turbo::cardano::kes_signature<6> s { buf(sig) };
-            return outcome(s.verify(*period, turbo::cardano::kes_vkey_span { vk.data(), 32 }, buf(msg)) ? "accept" : "reject");
+            try {
+                return outcome(s.verify(*period, turbo::cardano::kes_vkey_span { vk.data(), 32 }, buf(msg)) ? "accept" : "reject");
+            } catch (const turbo::error &e) {
+                // On the block path chunk-registry.cpp catches this and refuses the block.
+                return outcome("reject", std::string { "turbo::error, a refusal on the block path: " } + e.what());
+            }
         }
         if (op == "kes.sum5.verification_key_from_seed") {
             const auto seed = hex(input, "seed");
@@ -280,7 +298,9 @@ int main(const int argc, const char **argv)
             try {
                 a = answer(c);
             } catch (const std::exception &e) {
-                a = outcome("reject", std::string { "exception: " } + e.what());
+                // Every refusal TurboCardano signals by exception is caught where it is called, above; anything
+                // reaching here is a fault, of the adapter or of the node.
+                a = outcome("error", std::string { "exception: " } + e.what());
             }
             a["id"] = c.at("id");
             out << json::serialize(a) << '\n';

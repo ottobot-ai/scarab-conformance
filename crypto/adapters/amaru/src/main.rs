@@ -50,8 +50,11 @@ fn because(name: &str, reason: &str) -> Answer {
     m
 }
 
+/// A missing field or invalid hex is a fault of the dataset or the adapter, never an input to the node: it panics,
+/// and the case is answered `error`.
 fn bytes(input: &Value, key: &str) -> Vec<u8> {
-    hex::decode(input[key].as_str().unwrap_or_default()).unwrap_or_default()
+    let text = input[key].as_str().unwrap_or_else(|| panic!("input field {key} is not a string"));
+    hex::decode(text).unwrap_or_else(|_| panic!("input field {key} is not hex"))
 }
 
 fn decimal(input: &Value, key: &str) -> Option<UBig> {
@@ -275,7 +278,16 @@ fn answer(case: &Value) -> Answer {
             let (_secret, public) = Sum5Kes::keygen(&mut buffer, &mut seed);
             accept(&[("verification_key", Value::from(hex::encode(public.as_bytes())))])
         }
-        "kes.sum.root_from_children" => because("unsupported", "the pair hash is internal to the KES crate"),
+        "kes.sum.root_from_children" => {
+            // The KES crate's own pair hash (`PublicKey::hash_pair`, common.rs:66) is crate-private; it is
+            // Blake2b-256 over the two keys, which the node's public `Hasher<256>` computes.
+            let (left, right) = (bytes(input, "left"), bytes(input, "right"));
+            if left.len() != 32 || right.len() != 32 {
+                return because("malformed", "each child key is 32 bytes");
+            }
+            let root = Hasher::<256>::hash(&[left, right].concat());
+            accept(&[("verification_key", Value::from(hex::encode(root.as_ref())))])
+        }
         other => because("unsupported", &format!("operation {other}")),
     }
 }

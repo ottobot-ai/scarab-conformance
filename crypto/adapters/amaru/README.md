@@ -33,6 +33,6 @@ python3 -I ../../scripts/verify.py ../../dataset --release 11.1.3 --include-infe
 | `opcert.verify_signature` | `praos::header::AssertOperationalCertificateError::new` | The last counter passed is the certificate's own, so only the signature is tested. On accept the adapter reports the bytes that function builds |
 | `kes.sum6.verify` | `kes::Signature::verify` | `unsupported` above 2^32 − 1: `KesEvolution` is a `u32` |
 | `kes.sum5.verification_key_from_seed` | `kes_summed_ed25519::kes::Sum5Kes::keygen` | |
-| `kes.sum.root_from_children` | none | `unsupported`: the pair hash is internal to the KES crate |
+| `kes.sum.root_from_children` | `amaru_kernel::Hasher::<256>` over the two keys | The KES crate's pair hash (`PublicKey::hash_pair`) is crate-private; it is Blake2b-256 of the two keys, which the node's public hasher computes. Composed from a public primitive, as [ADDING-A-NODE.md](../../ADDING-A-NODE.md#composing-public-primitives) allows |
 
 A panic in a call is answered `error`.

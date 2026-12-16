@@ -47,6 +47,22 @@ same `ed25519.verify` bytes are one case under `shelley-strict` and another unde
 
 An answer must not depend on the expected values: an adapter never reads `expected`.
 
+### Composing public primitives
+
+Some operations are a step inside a larger function that the node does not export on its own (the KES parent hash
+inside a verification, the operational certificate's signed bytes inside a header check). An adapter may then
+compute the step from the node's own public primitives, exactly as the node composes them, under one rule for every
+adapter: cite the node's code that it repeats (file:line at the pinned commit) in its README, and prefer calling
+the node's own builder when one exists, even if it does more. A step the node's primitives cannot express is
+`unsupported`. A composed answer tests the primitive, not the node's composition, and the README says which
+operations are composed so the reader can weigh them.
+
+### Faults are not refusals
+
+An adapter answers `reject` or `malformed` only for a refusal by the node's code: its error value, or an exception
+its own production caller catches and treats as a refusal (say so in the `reason`). Anything else, from invalid hex
+in a case to an exception in the adapter's own code or a crash in the node's, is `error`.
+
 ## 2. The operations
 
 | Operation | Input | Output on `accept` | `reject` and `malformed` |

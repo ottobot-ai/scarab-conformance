@@ -31,11 +31,13 @@ python3 -I crypto/scripts/verify.py crypto/dataset --release 11.1.3 --include-in
 | `praos.vrf_certificate.verify` | `cardano::vrf_make_input`, then `cardano::vrf03_verify`, as `validator.cpp` calls them | On accept, the output it checked the proof against |
 | `praos.vrf_derived_values` | `cardano::vrf_leader_value`, `cardano::vrf_nonce_value` | |
 | `praos.check_leader_value` | `cardano::vrf_leader_is_eligible` | The leader value as 32 bytes for Praos (range 2^256) and 64 for TPraos (2^512), as `validator.cpp` passes them. `unsupported` for a stake or coefficient beyond 64-bit parts: `rational_u64` |
-| `opcert.verify_signature` | `crypto::ed25519::verify` over the bytes `block_kes_signature::verify` (`cardano/common/common.cpp`) builds | The adapter builds the same 48 bytes and reports them on accept |
+| `opcert.verify_signature` | `crypto::ed25519::verify` over the 48 bytes `block_kes_signature::verify` builds (`cardano/common/common.cpp:186-193`) | Composed: the adapter repeats that construction, since `common.cpp` cannot be linked without the ledger. It tests the signature primitive, not TurboCardano's byte layout ([composing public primitives](../../ADDING-A-NODE.md#composing-public-primitives)) |
 | `kes.sum6.verify` | `cardano::kes_signature<6>::verify` | |
 | `kes.sum5.verification_key_from_seed` | `cardano::kes::secret<5>` | |
-| `kes.sum.root_from_children` | `crypto::blake2b::digest` over the two keys, as `kes_signature::verify` computes it | |
+| `kes.sum.root_from_children` | `crypto::blake2b::digest` over the two keys, as `kes_signature::verify` computes it (`cardano/kes.hpp`) | Composed from a public primitive |
 
 Lengths are checked before each call, as TurboCardano's callers check them, and a wrong one is `malformed`. An
-exception a call throws on an input of the right shape is answered `reject`, with its message as the reason:
-TurboCardano refuses that input.
+exception counts as a refusal only where TurboCardano's own caller treats it as one: `kes_signature::verify`
+throws for a period of 64 or more, and the block path (`chunk-registry.cpp`) catches that and refuses the block,
+so those cases are `reject` with the message as the reason. Any other exception, and invalid input data, is
+`error`.
