@@ -23,6 +23,7 @@ at a pinned commit. It states facts, each with its evidence:
 | `reference_basis` | `Normative`, `ReferenceQuirk` | Whether the reference's own answer is the protocol's, or comes from its build or a defect (`basis_note` says which) |
 | `producing` | boolean | The operation only produces data the node then publishes (prove, key generation) |
 | `role`, `role_basis` | `BlockProducer`, `Relay`, `Follower` | What the node does with the chain it adopts at the commit analysed, and where that was established (its forging code, or its absence) |
+| `applies` | `{ranges: [{low, high?, networks}], basis}` | For an `AnyPeer` or `SlotLeader` trigger: at which protocol majors, and on which kinds of network (`Mainnet`, `PublicTestnet`, `Devnet`), the divergence occurs, with the source of each bound. `high` is left out unless an end can be cited: a major the finding was not checked at is not an end |
 | `consequence` | text | Which nodes end up where, in one sentence |
 
 The script refuses a finding that states a derived class itself, or that lacks the evidence its exposure needs.
@@ -58,6 +59,24 @@ reads from it or syncs from it: its operator, its wallets, its downstream client
 unaffected. The role is a fact about a release, not about the protocol: when a node starts to forge, its findings
 are re-rated.
 
+**Where and when.** A finding's `applies` ranges are set against [`networks.json`](networks.json), a dated table
+of each public network's kind, first and current protocol major. The table is the only volatile input: it is
+refreshed before each classification run, and the output names its date. On each network the finding is `Live`,
+or `Historical`, `Future` or both, or `NotApplicable`:
+
+- `Live`: the network's current major is in a range for its kind (a devnet, which can run any version, is `Live`
+  whenever its kind is named). When the run of ranges from the current major has an upper end, the output says up
+  to which major, so a finding that a known hard fork ends reads as such;
+- `Historical`: the ranges cover only majors the network has passed. Its history may hold such input, so the
+  finding states its **history** as a `HistoricalChain` one does. Any peer or slot-leader finding may state it
+  ahead of time, so that a refresh of the table that moves a range into the past does not invalidate the file;
+- `Future`: majors the network has not reached (the output says from which);
+- `NotApplicable`: no range for the network's kind, or only versions outside the network's own span.
+
+The windows give the **scope** of the finding: `Mainnet` (live there), `PublicTestnets` (live on one, not on
+mainnet), `DevnetOrFuture` (live on a devnet, or at a major no network has reached), and `Past` (at majors some
+network has passed), which can stand alongside the others. A finding has every scope its windows give.
+
 **Impact**, derived, each `established` or `conditional`:
 
 | Divergence | Exposure | Impact |
@@ -83,6 +102,12 @@ view or liveness impact reachable by any peer, `Medium` for one that needs a slo
 `Medium` for an established `HistoricalSync`; `Low` for `SelfHarm`, `Latent` and `CoverageGap`; `Unrated` while an
 impact is undetermined or a history is unchecked; otherwise `Info`.
 
+That severity is then scoped by where an `AnyPeer` or `SlotLeader` trigger can happen, taking the highest over the
+finding's scopes: `Mainnet` keeps it; `PublicTestnets` lowers it one step; `DevnetOrFuture` caps it at `Low`;
+`Past` caps it at `Medium` when such input is `Present` in a history (a node cannot sync past it), at `Low` when it
+is `Absent` or the node accepts what the reference refuses (history holds only valid data), and leaves it `Unrated`
+while the history is unchecked, as the `HistoricalChain` row does. A finding live on no network is `Info`.
+
 **Disposition**: `DiscussUpstream` when the reference's answer is a `ReferenceQuirk` (asking the node to copy a
 build artefact would be wrong); `FixAdapter` for an `AdapterGap`; `FixNode` for a rated divergence; otherwise
 `Record`.
@@ -97,7 +122,9 @@ every combination. Questions this version leaves open, to be settled with use:
   its downstream clients. The step down in severity records that the network's chain is unaffected, not that the
   divergence is harmless to the node's users.
 - Exposure scoped by network and era: a finding may be `Bounded` on mainnet and `SlotLeader` on a devnet. Today the
-  `Genesis` bound carries that as a conditional impact.
+  `Genesis` bound carries that as a conditional impact; `applies` could replace it once a bound is stated per range.
+- A finding `Live` with an upper end on mainnet keeps its full severity: a known hard fork is not a fix date until it
+  is scheduled. The output shows the end so a reader can weigh it.
 - Several paths of different exposure to one function: the finding records the highest, and may list the others.
 - A finding on a reference whose own answer is only inferred (`inferred_releases`) keeps that status in the dataset;
   the classification does not upgrade it.

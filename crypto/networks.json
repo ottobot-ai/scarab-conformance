@@ -1,0 +1,10 @@
+{
+  "as_of": "2026-12-16",
+  "source": "current_major: the epoch_params of each network's tip epoch on Koios (mainnet epoch 674, preprod 331, preview 1513). first_major: the network's genesis (mainnet and preprod start in Byron; preview starts in Alonzo, Koios epoch 0 major 6). Refresh before each classification run.",
+  "networks": [
+    {"name": "mainnet", "kind": "Mainnet", "first_major": 0, "current_major": 11},
+    {"name": "preprod", "kind": "PublicTestnet", "first_major": 0, "current_major": 11},
+    {"name": "preview", "kind": "PublicTestnet", "first_major": 6, "current_major": 11},
+    {"name": "devnet", "kind": "Devnet", "first_major": 0, "current_major": null}
+  ]
+}

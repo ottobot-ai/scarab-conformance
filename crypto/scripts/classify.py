@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """Classify deviations: what differs, who can reach it, and what follows. The classification is closed and total.
 
-    python3 -I crypto/scripts/classify.py FINDINGS.jsonl [--markdown]
+    python3 -I crypto/scripts/classify.py FINDINGS.jsonl [--markdown] [--networks crypto/networks.json]
 
 A finding is one group of cases on which a node's answer differs from the reference's, analysed by a person (or
 an agent) against that node's source at a pinned commit. The scorer (`verify.py`) says which cases differ; this
 script checks a file of findings, one JSON object per line, and derives for each the impact, the cost of a trigger,
 the severity and the disposition. Nothing here is asserted by hand that can be derived: a finding states facts
-(the literal outcomes, the layer, the exposure and its evidence), and the classes follow from them by the tables
+(the literal outcomes, the layer, the exposure and its evidence, and for a peer or slot-leader trigger the protocol
+versions and network kinds it occurs at), and the classes follow from them by the tables
 below, which are total over the enumerations. See CLASSIFICATION.md for the meaning of each value and how to evolve
 the enumerations. Findings about a named node are usually private until its maintainers have seen them; the
 enumerations and this script are public.
@@ -20,8 +21,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
+from pathlib import Path
 
 
 class Outcome(Enum):
@@ -77,6 +79,28 @@ class Role(Enum):
     BLOCK_PRODUCER = "BlockProducer"  # it forges: its stake extends the chain it adopts
     RELAY = "Relay"                   # it validates and serves chain data to peers or clients; it forges nothing
     FOLLOWER = "Follower"             # it validates for its own readers only (a wallet backend, an indexer)
+
+
+class NetworkKind(Enum):
+    MAINNET = "Mainnet"
+    PUBLIC_TESTNET = "PublicTestnet"   # preprod, preview and other long-lived public networks
+    DEVNET = "Devnet"                  # a private network whose genesis and versions its operator chooses
+
+
+class Window(Enum):
+    """When, on one network, the divergence occurs."""
+    LIVE = "Live"                    # at the network's current protocol version
+    HISTORICAL = "Historical"        # only at versions the network has passed: its history may hold the input
+    FUTURE = "Future"                # only at versions the network has not reached
+    NOT_APPLICABLE = "NotApplicable" # at no version the network has had or will have under the ranges stated
+
+
+class Scope(Enum):
+    """Where a production trigger can happen today, derived from the windows."""
+    MAINNET = "Mainnet"                 # live on mainnet
+    PUBLIC_TESTNETS = "PublicTestnets"  # live on a public testnet only
+    DEVNET_OR_FUTURE = "DevnetOrFuture" # live only on a devnet, or only at a version no public network has reached
+    PAST = "Past"                       # at majors a network has passed; alongside the scopes above, or alone
 
 
 class Bound(Enum):
@@ -201,6 +225,7 @@ class Finding:
     basis: ReferenceBasis
     producing: bool   # the deviating operation only produces data (prove, keygen) the node then publishes
     role: Role = Role.BLOCK_PRODUCER
+    scopes: frozenset | None = None   # derived from `applies` and the network table; None when not given
 
 
 def reach(f: Finding, d: Divergence, status: Status) -> list[tuple[Impact, Status]]:
@@ -243,12 +268,70 @@ def impacts(f: Finding) -> list[tuple[Impact, Status]]:
     return [(Impact.UNDETERMINED, Status.CONDITIONAL)]
 
 
+@dataclass(frozen=True)
+class Range:
+    low: int            # the lowest protocol major the reference behaves so at
+    high: int | None    # the highest, or None for every later one
+    kinds: frozenset    # the NetworkKinds it holds on
+
+    def covers(self, major: int) -> bool:
+        return self.low <= major and (self.high is None or major <= self.high)
+
+
+@dataclass(frozen=True)
+class Network:
+    name: str
+    kind: NetworkKind
+    first: int          # the protocol major the network started at
+    current: int | None # its major now; None for a devnet, which can run any version
+
+
+def windows_of(ranges: list[Range], n: Network) -> frozenset:
+    """The windows of a finding on one network: Live alone, or any of Historical and Future, or NotApplicable."""
+    mine = [r for r in ranges if n.kind in r.kinds]
+    if mine and (n.current is None or any(r.covers(n.current) for r in mine)):
+        return frozenset({Window.LIVE})
+    out = set()
+    if any(r.low < n.current and (r.high is None or r.high >= n.first) for r in mine):
+        out.add(Window.HISTORICAL)
+    if any(r.high is None or r.high > n.current for r in mine if r.low > n.current):
+        out.add(Window.FUTURE)
+    return frozenset(out or {Window.NOT_APPLICABLE})
+
+
+def live_until(ranges: list[Range], n: Network) -> int | None:
+    """The last major of an unbroken run of covered majors from the network's current one; None if it never ends."""
+    mine = [r for r in ranges if n.kind in r.kinds]
+    end, probe = None, n.current
+    while covering := [r for r in mine if r.covers(probe)]:
+        if any(r.high is None for r in covering):
+            return None
+        end = max(r.high for r in covering)
+        probe = end + 1
+    return end
+
+
+def scopes(ranges: list[Range], networks: list[Network]) -> set[Scope]:
+    w = {n: windows_of(ranges, n) for n in networks}
+    live = lambda kind: any(Window.LIVE in v for n, v in w.items() if n.kind is kind)
+    out = set()
+    if live(NetworkKind.MAINNET):
+        out.add(Scope.MAINNET)
+    if live(NetworkKind.PUBLIC_TESTNET):
+        out.add(Scope.PUBLIC_TESTNETS)
+    if live(NetworkKind.DEVNET) or any(Window.FUTURE in v for v in w.values()):
+        out.add(Scope.DEVNET_OR_FUTURE)
+    if any(Window.HISTORICAL in v for v in w.values()):
+        out.add(Scope.PAST)
+    return out
+
+
 def cost(f: Finding) -> Cost:
     return {Exposure.ANY_PEER: Cost.FREE, Exposure.SLOT_LEADER: Cost.STAKE, Exposure.UNKNOWN: Cost.UNKNOWN}.get(
         f.exposure, Cost.NONE)
 
 
-def severity(f: Finding) -> Severity:
+def base_severity(f: Finding) -> Severity:
     established = {i for i, s in impacts(f) if s is Status.ESTABLISHED}
     network = {Impact.SPLIT_ACCEPTS_INVALID, Impact.SPLIT_REJECTS_VALID, Impact.SPLIT_STATE}
     node = {Impact.VIEW_ACCEPTS_INVALID, Impact.VIEW_REJECTS_VALID, Impact.VIEW_STATE, Impact.LIVENESS}
@@ -265,6 +348,41 @@ def severity(f: Finding) -> Severity:
             f.exposure is Exposure.HISTORICAL_CHAIN and f.history is History.UNCHECKED):
         return Severity.UNRATED
     return Severity.INFO
+
+
+RANK = [Severity.INFO, Severity.LOW, Severity.UNRATED, Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL]
+STEP = [Severity.INFO, Severity.LOW, Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL]
+
+
+def lower(s: Severity, steps: int) -> Severity:
+    return s if s not in STEP else STEP[max(0, STEP.index(s) - steps)]
+
+
+def scoped(f: Finding, scope: Scope) -> Severity:
+    """The severity a production trigger has where it can happen."""
+    base = base_severity(f)
+    if scope is Scope.MAINNET:
+        return base
+    if scope is Scope.PUBLIC_TESTNETS:
+        return lower(base, 1)
+    if scope is Scope.DEVNET_OR_FUTURE:
+        return min(base, Severity.LOW, key=RANK.index)
+    # Past majors: what matters is whether such input is already in a chain a node must replay.
+    if f.divergence is Divergence.ACCEPTS_INVALID or f.history is History.ABSENT:
+        return min(base, Severity.LOW, key=RANK.index)
+    if f.history is History.PRESENT:
+        return min(base, Severity.MEDIUM, key=RANK.index)
+    return Severity.UNRATED
+
+
+def severity(f: Finding) -> Severity:
+    """The base severity, scoped by where and when a production trigger can happen. A finding without stated
+    ranges, or whose exposure is not a production trigger, keeps its base severity."""
+    if f.scopes is None or f.exposure not in (Exposure.ANY_PEER, Exposure.SLOT_LEADER):
+        return base_severity(f)
+    if not f.scopes:
+        return Severity.INFO   # the divergence occurs on no network at any version stated
+    return max((scoped(f, sc) for sc in f.scopes), key=RANK.index)
 
 
 def disposition(f: Finding) -> Disposition:
@@ -289,7 +407,43 @@ def enum(kind, value, where):
         raise Invalid(f"{where}: {value!r} is not a {kind.__name__} ({', '.join(m.value for m in kind)})") from None
 
 
-def parse(record: dict, where: str) -> Finding:
+PRODUCTION = (Exposure.ANY_PEER, Exposure.SLOT_LEADER)
+
+
+def load_networks(path: str) -> tuple[str, list[Network]]:
+    """The network table: each network's kind, first and current protocol major, as of a date."""
+    with open(path, encoding="utf-8") as f:
+        table = json.load(f)
+    if not table.get("as_of") or not table.get("source"):
+        raise Invalid(f"{path}: the network table states `as_of` and `source`")
+    nets = []
+    for n in table["networks"]:
+        kind = enum(NetworkKind, n["kind"], f"{path} {n.get('name')}.kind")
+        current = n.get("current_major")
+        if (kind is NetworkKind.DEVNET) != (current is None):
+            raise Invalid(f"{path}: {n['name']}: a devnet has no current major; every other network has one")
+        nets.append(Network(n["name"], kind, n["first_major"], current))
+    return table["as_of"], nets
+
+
+def parse_applies(record: dict, where: str) -> list[Range]:
+    a = record["applies"]
+    if not a.get("basis"):
+        raise Invalid(f"{where}: `applies` cites its `basis` (the source of each bound)")
+    ranges = []
+    for i, r in enumerate(a.get("ranges") or []):
+        kinds = frozenset(enum(NetworkKind, k, f"{where} applies.ranges[{i}].networks") for k in r.get("networks") or [])
+        if not kinds or "low" not in r:
+            raise Invalid(f"{where}: applies.ranges[{i}] names `low` and its `networks`")
+        if r.get("high") is not None and r["high"] < r["low"]:
+            raise Invalid(f"{where}: applies.ranges[{i}] ends before it starts")
+        ranges.append(Range(r["low"], r.get("high"), kinds))
+    if not ranges:
+        raise Invalid(f"{where}: `applies` has at least one range")
+    return ranges
+
+
+def parse(record: dict, where: str, networks: list[Network]) -> Finding:
     """Facts in, classes out: a finding that states a derived class itself, or lacks the evidence its exposure
     needs, is refused."""
     for derived in ("divergence", "impact", "severity", "cost", "disposition"):
@@ -321,8 +475,15 @@ def parse(record: dict, where: str) -> Finding:
         raise Invalid(f"{where}: `bound` is given exactly when the exposure is Bounded")
     if bound is not None and not record["bound"].get("statement"):
         raise Invalid(f"{where}: a bound needs its `statement`")
-    if (exposure is Exposure.HISTORICAL_CHAIN) != (history is not None):
-        raise Invalid(f"{where}: `history` is given exactly when the exposure is HistoricalChain")
+    production = exposure in PRODUCTION and d is not Divergence.UNSUPPORTED
+    if production != ("applies" in record):
+        raise Invalid(f"{where}: `applies` is given exactly when a peer or a slot leader triggers the finding")
+    found = frozenset(scopes(parse_applies(record, where), networks)) if production else None
+    if (exposure is Exposure.HISTORICAL_CHAIN or (found is not None and Scope.PAST in found)) and history is None:
+        raise Invalid(f"{where}: a HistoricalChain exposure, or a finding at majors a network has passed, states "
+                      "its `history`")
+    if history is not None and not production and exposure is not Exposure.HISTORICAL_CHAIN:
+        raise Invalid(f"{where}: `history` belongs to a HistoricalChain exposure or a peer or slot-leader trigger")
     if history in (History.PRESENT, History.ABSENT) and not record["history"].get("how"):
         raise Invalid(f"{where}: a history that was checked says `how`")
     if exposure is Exposure.UNKNOWN and not record.get("missing"):
@@ -333,12 +494,32 @@ def parse(record: dict, where: str) -> Finding:
         raise Invalid(f"{where}: a ReferenceQuirk says what in the reference's build or source causes it")
     if fault := record.get("fault"):
         enum(Fault, fault, f"{where} fault")
-    return Finding(record["id"], d, exposure, bound, history, coverage, basis, bool(record.get("producing")), role)
+    return Finding(record["id"], d, exposure, bound, history, coverage, basis, bool(record.get("producing")), role,
+                   found)
 
 
-def classify(record: dict, where: str) -> dict:
-    f = parse(record, where)
+def windows(record: dict, f: Finding, networks: list[Network]) -> list[dict]:
+    if f.scopes is None:
+        return []
+    ranges = parse_applies(record, "")
+    out = []
+    for n in networks:
+        ws = windows_of(ranges, n)
+        row = {"network": n.name, "windows": sorted(w.value for w in ws)}
+        if Window.LIVE in ws and n.current is not None and (end := live_until(ranges, n)) is not None:
+            row["until_major"] = end   # live now, and ends when the network passes this major
+        if Window.FUTURE in ws:
+            row["from_major"] = min(r.low for r in ranges if n.kind in r.kinds and r.low > n.current)
+        out.append(row)
+    return out
+
+
+def classify(record: dict, where: str, networks: list[Network]) -> dict:
+    f = parse(record, where, networks)
     return {"id": f.id, "node": record["node"], "role": f.role.value, "divergence": f.divergence.value,
+            "scope": sorted(s.value for s in f.scopes) if f.scopes is not None else None,
+            "history": f.history.value if f.history is not None else None,
+            "windows": windows(record, f, networks),
             "exposure": f.exposure.value,
             "impacts": [{"impact": i.value, "status": s.value} for i, s in impacts(f)],
             "cost": cost(f).value, "severity": severity(f).value, "disposition": disposition(f).value,
@@ -346,11 +527,18 @@ def classify(record: dict, where: str) -> dict:
 
 
 def markdown(rows: list[dict]) -> str:
-    out = ["| Finding | Node | Role | Divergence | Exposure | Impact | Cost | Severity | Disposition | Layer, evidence |",
-           "|---|---|---|---|---|---|---|---|---|---|"]
+    out = ["| Finding | Node | Role | Divergence | Exposure | Where, when | Impact | Cost | Severity | Disposition | Layer, evidence |",
+           "|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         impact = ", ".join(i["impact"] + ("" if i["status"] == "established" else " (if)") for i in r["impacts"])
-        out.append(f"| `{r['id']}` | {r['node']} | {r['role']} | {r['divergence']} | {r['exposure']} | {impact} | {r['cost']} | "
+        def one(w):
+            parts = []
+            for kind in w["windows"]:
+                parts.append(kind + (f" to {w['until_major']}" if kind == "Live" and "until_major" in w else "")
+                             + (f" from {w['from_major']}" if kind == "Future" else ""))
+            return w["network"] + " " + " and ".join(parts)
+        when = ", ".join(one(w) for w in r["windows"] if w["windows"] != ["NotApplicable"]) or "-"
+        out.append(f"| `{r['id']}` | {r['node']} | {r['role']} | {r['divergence']} | {r['exposure']} | {when} | {impact} | {r['cost']} | "
                    f"{r['severity']} | {r['disposition']} | {r['layer']}, {r['evidence']} |")
     return "\n".join(out)
 
@@ -359,9 +547,12 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("findings")
     parser.add_argument("--markdown", action="store_true")
+    parser.add_argument("--networks", default=str(Path(__file__).resolve().parent.parent / "networks.json"),
+                        help="the dated network table (default: crypto/networks.json)")
     args = parser.parse_args(argv)
     rows, seen = [], set()
     try:
+        as_of, networks = load_networks(args.networks)
         with open(args.findings, encoding="utf-8") as f:
             for n, line in enumerate(f, 1):
                 if not line.strip():
@@ -370,11 +561,14 @@ def main(argv=None) -> int:
                 if record.get("id") in seen:
                     raise Invalid(f"line {n}: duplicate id {record.get('id')!r}")
                 seen.add(record.get("id"))
-                rows.append(classify(record, f"line {n}"))
+                rows.append(classify(record, f"line {n}", networks))
     except (Invalid, json.JSONDecodeError) as e:
         print(f"classify: {e}", file=sys.stderr)
         return 2
-    print(markdown(rows) if args.markdown else "\n".join(json.dumps(r) for r in rows))
+    if args.markdown:
+        print(f"Network table as of {as_of}.\n\n" + markdown(rows))
+    else:
+        print("\n".join(json.dumps(r) for r in rows))
     return 0
 
 
