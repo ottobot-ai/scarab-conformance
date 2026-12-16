@@ -57,6 +57,8 @@ def load_dataset(root: Path) -> tuple[dict, dict[str, dict]]:
             raise Refused(f"{entry['file']}: sha256 differs from the manifest")
         for line in data.decode().splitlines():
             c = json.loads(line)
+            if c["id"] in cases:
+                raise Refused(f"{entry['file']}: duplicate case id {c['id']}")
             cases[c["id"]] = c
     return manifest, cases
 
@@ -81,7 +83,8 @@ def load_actual(path: Path, known: dict[str, dict]) -> dict[str, dict]:
 
 
 def norm(value):
-    return value.lower() if isinstance(value, str) else value
+    """Hex compares case-insensitively; every other value compares with its JSON type, so that 1 is not `true`."""
+    return (type(value).__name__, value.lower() if isinstance(value, str) else value)
 
 
 def judge(case: dict, answer: dict | None) -> bool | str:
