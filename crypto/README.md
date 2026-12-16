@@ -15,6 +15,7 @@ publishing script and does not describe it.
 | [SURFACE.md](SURFACE.md) | The full cryptographic surface of a node, with every edge-case class, why it matters, and its status here |
 | [dataset/](dataset) | The cases (`<family>/cases.jsonl`), [`manifest.json`](dataset/manifest.json) (counts and SHA-256) and [`oracles.json`](dataset/oracles.json) (what produced each expected value) |
 | [schema/](schema) | The case and report schemas |
+| [adapters/](adapters) | Adapters that answer the dataset with other nodes' own code: [Amaru](adapters/amaru), [TurboCardano](adapters/turbocardano) |
 | [scripts/](scripts) | [`verify.py`](scripts/verify.py) scores an implementation; [`import_scarab.py`](scripts/import_scarab.py) rebuilds the seed |
 | [licenses/](licenses) | The upstream licences of the sources the cases derive from |
 

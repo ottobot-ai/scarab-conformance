@@ -1,0 +1,4 @@
+# Amaru's workspace manifest needs the nightly Cargo its own rust-toolchain file names.
+[toolchain]
+channel = "nightly-2026-09-04"
+profile = "minimal"

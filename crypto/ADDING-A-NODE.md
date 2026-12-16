@@ -10,6 +10,10 @@ How to run the dataset against another implementation and get a report. It takes
 
 The dataset never runs the node itself, and nothing below needs a running network.
 
+Two adapters show the pattern, each pinned to a commit of its node and naming the function behind every operation:
+[Amaru](adapters/amaru) (Rust, calling Amaru's crates) and [TurboCardano](adapters/turbocardano) (C++, compiled
+against TurboCardano's library sources in a container).
+
 ## 1. The adapter
 
 An adapter reads `dataset/<family>/cases.jsonl` for the families it answers and writes one JSON object per line,

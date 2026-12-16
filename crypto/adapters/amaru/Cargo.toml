@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "crypto-conformance-amaru"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Amaru at a pinned commit: the adapter calls the node's own crates, never a copy.
+[dependencies]
+amaru-kernel = { git = "https://github.com/pragma-org/amaru", rev = "bfefd548217fd2402220f3c109f48dde8fa881c1" }
+amaru-ouroboros = { git = "https://github.com/pragma-org/amaru", rev = "bfefd548217fd2402220f3c109f48dde8fa881c1" }
+amaru-vrf-dalek = { git = "https://github.com/pragma-org/amaru", rev = "bfefd548217fd2402220f3c109f48dde8fa881c1" }
+amaru-kes-summed-ed25519 = { git = "https://github.com/pragma-org/amaru", rev = "bfefd548217fd2402220f3c109f48dde8fa881c1" }
+dashu-int = "0.4.3"
+hex = "0.4.3"
+serde_json = "1"
