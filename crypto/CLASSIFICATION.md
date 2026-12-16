@@ -22,6 +22,7 @@ at a pinned commit. It states facts, each with its evidence:
 | `bound`, `history`, `coverage`, `missing` | see below | Required exactly when the exposure or the outcome calls for them |
 | `reference_basis` | `Normative`, `ReferenceQuirk` | Whether the reference's own answer is the protocol's, or comes from its build or a defect (`basis_note` says which) |
 | `producing` | boolean | The operation only produces data the node then publishes (prove, key generation) |
+| `role`, `role_basis` | `BlockProducer`, `Relay`, `Follower` | What the node does with the chain it adopts at the commit analysed, and where that was established (its forging code, or its absence) |
 | `consequence` | text | Which nodes end up where, in one sentence |
 
 The script refuses a finding that states a derived class itself, or that lacks the evidence its exposure needs.
@@ -49,28 +50,38 @@ but no production caller passes such input), `Bounded` (a stated bound keeps the
   (it does not), `NarrowType`, `NotExported` (the node has it, but not as a function a harness may call), or
   `AdapterGap` (the node exposes it and the adapter does not call it yet).
 
+**Role** of the node at the commit analysed: `BlockProducer` (it forges, so its stake extends the chain it adopts),
+`Relay` (it validates and serves chain data to peers or clients, and forges nothing), `Follower` (it validates for
+its own readers only, such as a wallet backend or an indexer). The role decides who a split reaches. A block
+producer's split divides the network's stake. A node that forges nothing diverges alone, together with whatever
+reads from it or syncs from it: its operator, its wallets, its downstream clients. The network's chain is
+unaffected. The role is a fact about a release, not about the protocol: when a node starts to forge, its findings
+are re-rated.
+
 **Impact**, derived, each `established` or `conditional`:
 
 | Divergence | Exposure | Impact |
 |---|---|---|
-| `AcceptsInvalid` | `AnyPeer`, `SlotLeader` | `SplitAcceptsInvalid`: the node follows a branch the reference refuses |
-| `RejectsValid` | `AnyPeer`, `SlotLeader` | `SplitRejectsValid`: the node refuses the reference's chain and stalls |
-| `WrongOutput` | `AnyPeer`, `SlotLeader` | `SplitState`: same blocks, different derived state |
+| `AcceptsInvalid` | `AnyPeer`, `SlotLeader` | a block producer: `SplitAcceptsInvalid`, the node follows a branch the reference refuses; otherwise `ViewAcceptsInvalid`, the node and its readers take that branch, and `SplitAcceptsInvalid` conditionally (if it forges) |
+| `RejectsValid` | `AnyPeer`, `SlotLeader` | a block producer: `SplitRejectsValid`, the node refuses the reference's chain and stalls; otherwise `ViewRejectsValid`, the node and its readers stop following it, and `SplitRejectsValid` conditionally |
+| `WrongOutput` | `AnyPeer`, `SlotLeader` | a block producer: `SplitState`, same blocks, different derived state; otherwise `ViewState`, and `SplitState` conditionally |
 | `Fault` | `AnyPeer`, `SlotLeader` | `Liveness` |
 | `RejectsValid`, `WrongOutput`, `Fault` | `HistoricalChain` | `HistoricalSync` if `Present`; `Latent` if `Absent`; both conditional if `Unchecked` |
 | `AcceptsInvalid` | `HistoricalChain` | `Latent`: history holds only valid data |
 | any | `LocalOperator`, or `producing` | `SelfHarm`: only the node's own blocks or keys are refused |
 | any | `ApiOnly` | `Latent` |
-| any | `Bounded` | `Latent`; with a `Genesis` bound, also the split class conditionally |
+| any | `Bounded` | `Latent`; with a `Genesis` bound, also the classes of the `AnyPeer` row conditionally |
 | `Unsupported` | any | from coverage: `CoverageGap`, `OutOfScope`, `RepresentationLimit`, `VisibilityLimit`, `AdapterGap` |
 | `RefusalKind` | any | `DiagnosticOnly` |
 | any | `Unknown` | `Undetermined` |
 
 **Cost** of a trigger: `Free` (`AnyPeer`), `Stake` (`SlotLeader`), `None`, `Unknown`.
 
-**Severity**: `Critical` for an established split or liveness impact reachable by any peer; `High` for one that
-needs a slot leader; `Medium` for an established `HistoricalSync`; `Low` for `SelfHarm`, `Latent` and
-`CoverageGap`; `Unrated` while an impact is undetermined or a history is unchecked; otherwise `Info`.
+**Severity**: for a block producer, `Critical` for an established split or liveness impact reachable by any peer and
+`High` for one that needs a slot leader. For a node that forges nothing, one step lower: `High` for an established
+view or liveness impact reachable by any peer, `Medium` for one that needs a slot leader. Then, for every role:
+`Medium` for an established `HistoricalSync`; `Low` for `SelfHarm`, `Latent` and `CoverageGap`; `Unrated` while an
+impact is undetermined or a history is unchecked; otherwise `Info`.
 
 **Disposition**: `DiscussUpstream` when the reference's answer is a `ReferenceQuirk` (asking the node to copy a
 build artefact would be wrong); `FixAdapter` for an `AdapterGap`; `FixNode` for a rated divergence; otherwise
@@ -82,6 +93,9 @@ The enumerations are closed on purpose: a finding that fits none of them is the 
 row in every table above, in the same change as the script. The tables must stay total; the script's tests check
 every combination. Questions this version leaves open, to be settled with use:
 
+- A node that forges nothing still harms its readers when it diverges, and a relay can pass an invalid branch on to
+  its downstream clients. The step down in severity records that the network's chain is unaffected, not that the
+  divergence is harmless to the node's users.
 - Exposure scoped by network and era: a finding may be `Bounded` on mainnet and `SlotLeader` on a devnet. Today the
   `Genesis` bound carries that as a conditional impact.
 - Several paths of different exposure to one function: the finding records the highest, and may list the others.
