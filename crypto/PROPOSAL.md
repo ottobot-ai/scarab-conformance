@@ -108,36 +108,45 @@ left out: they test the native ABI, and no chain input or language-neutral encod
 ## 5. Implementations with several evaluators
 
 An implementation may hold more than one evaluator for the same primitive: its own code next to a native
-library, or a second Plutus VM that brings its own crypto backends. The dataset and its reports treat this as a
-first-class case:
+library, or a second Plutus VM that brings its own crypto backends. The dataset and its reports support this as a
+feature. Scarab is the first user: beside its own Plutus evaluator it is re-adding
+[Scalus](https://github.com/scalus3/scalus) as a second, selectable one, and Scalus brings its own native crypto
+backends (libsodium, libsecp256k1, blst) for the Plutus builtins.
+
+**The comparison is three-way, with the reference as the baseline.** The Haskell reference's expected values are
+the baseline every evaluator is scored against. The evaluators of one implementation are then compared with each
+other on the cases both answered. So one run shows, for each family:
+
+- each evaluator against the reference;
+- where the implementation's evaluators agree with each other, and where they do not.
+
+How the scorer records it:
 
 - Each evaluator answers in its own file: `--actual NAME=FILE` to [`scripts/verify.py`](scripts/verify.py).
 - The implementation **declares the evaluator its production path uses** for each family: `--route
-  FAMILY=EVALUATOR`. Only that evaluator is scored for the family, so a node cannot take the best of several. A
-  family answered by more than one evaluator without a route is refused.
+  FAMILY=EVALUATOR`. That evaluator is the implementation's score for the family, so the score is the one its
+  production configuration earns. A family answered by more than one evaluator without a route is refused.
 - Every other evaluator is scored too, and reported beside the routed one.
-- **Internal divergence** is listed: every case that two evaluators of the same implementation both answered,
-  differently. If an operator can switch evaluators by configuration, two nodes of the same implementation can
-  disagree with each other, which is a fork risk of its own. Internal divergence on any `chain` case should
-  block offering the switch for block validation.
+- **Internal divergence** lists every case that two evaluators of the same implementation both answered,
+  differently. It shows whether the evaluators are interchangeable.
 
 A sketch of how the report records this ([schema](schema/report.schema.json)). `plutus-ed25519` stands for a
-planned family of builtin cases:
+planned family of builtin cases, and the numbers are illustrative:
 
 ```json
 {"scenario": "crypto", "release": "11.1.3", "include_inferred": false,
- "evaluators": ["own", "native"],
- "routes": {"ed25519-strict": "own", "plutus-ed25519": "native"},
- "summary": {"ed25519-strict": {"scored_evaluator": "own", "met": 2207, "cases": 2207,
-             "by_evaluator": {"own": {"met": 2207, "total": 2207}, "native": {"met": 2207, "total": 2207}},
+ "evaluators": ["scarab", "scalus"],
+ "routes": {"ed25519-strict": "scarab", "plutus-ed25519": "scarab"},
+ "summary": {"plutus-ed25519": {"scored_evaluator": "scarab", "met": 120, "cases": 120,
+             "by_evaluator": {"scarab": {"met": 120, "total": 120}, "scalus": {"met": 120, "total": 120}},
              "internal_divergence": []}},
- "results": {"own": {"ed25519-strict/speccheck-3": true}, "native": {}}}
+ "results": {"scarab": {"plutus-ed25519/rfc8032-1": true}, "scalus": {"plutus-ed25519/rfc8032-1": true}}}
 ```
 
-Evaluators need not cover the same surface. A second Plutus VM's crypto serves the Plutus builtins only, while
-consensus crypto (VRF, KES, the operational certificate) and ledger witnesses stay on one implementation. A family
-has a second evaluator only where one exists, so the mechanism matters first for the Plutus builtin families
-(SURFACE.md § 4), which are not seeded yet.
+Evaluators need not cover the same surface. A second Plutus VM's crypto serves the Plutus builtins, while
+consensus crypto (VRF, KES, the operational certificate) and ledger witnesses stay on the node's own
+implementation. A family has a second evaluator only where one exists, so the mechanism applies first to the
+Plutus builtin families (SURFACE.md § 4), the first item of the roadmap.
 
 ## 6. What a pass establishes
 
@@ -199,7 +208,7 @@ In order, with the reason for each place:
    the reference refuses; scoring both as "refused" asks only that they refuse.
 3. **How much should `api`-reachable cases weigh?** For example, a node that bounds the VRF alpha far above the
    32 bytes the chain uses differs from the reference only on inputs the chain cannot carry.
-4. **Bug-compatibility.** Where the reference's behaviour comes from a build property (the KES `assert`), should
+4. **Behaviour that comes from the build.** Where the reference's behaviour comes from a build property (the KES `assert`), should
    the dataset require the release's behaviour, or mark the case `unspecified` and raise the question upstream?
    This draft requires the release's behaviour, the only observable reference.
 5. **Ownership across datasets.** Primitive-level Plutus builtin cases here, and program-level ones in the Plutus
@@ -207,4 +216,4 @@ In order, with the reason for each place:
 6. **Multiple evaluators.** Should the shared site score the routed evaluator only, as proposed, and show
    internal divergence as a separate column?
 7. **Licence of the coordinated repository**, so that derived data carrying Apache-2.0 and ISC notices can move
-   there.
+   there. This directory is Apache-2.0 ([LICENSE](LICENSE)).

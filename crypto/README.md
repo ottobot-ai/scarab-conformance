@@ -11,6 +11,7 @@ publishing script and does not describe it.
 | Read | For |
 |---|---|
 | [PROPOSAL.md](PROPOSAL.md) | Why the dataset exists, its principles, the case format, the oracles, implementations with several evaluators, what a pass shows, the roadmap and the open questions |
+| [ADDING-A-NODE.md](ADDING-A-NODE.md) | How to run the dataset against another node: the adapter, the contract of every operation, routes and the report |
 | [SURFACE.md](SURFACE.md) | The full cryptographic surface of a node, with every edge-case class, why it matters, and its status here |
 | [dataset/](dataset) | The cases (`<family>/cases.jsonl`), [`manifest.json`](dataset/manifest.json) (counts and SHA-256) and [`oracles.json`](dataset/oracles.json) (what produced each expected value) |
 | [schema/](schema) | The case and report schemas |
@@ -18,6 +19,8 @@ publishing script and does not describe it.
 | [licenses/](licenses) | The upstream licences of the sources the cases derive from |
 
 ## Run it against an implementation
+
+[ADDING-A-NODE.md](ADDING-A-NODE.md) has the full contract. In short:
 
 Write one line per case for each evaluator the implementation has: `{"id": "<case id>", "outcome": "accept" |
 "reject" | "malformed" | "unsupported" | "error", …outputs}`, where the outputs are the fields of the case's
@@ -48,6 +51,6 @@ nothing if any row disagrees. The seed in this directory came from the commit in
 
 The cases are derived from public data under Apache-2.0 and ISC licences (libsodium, Wycheproof, ed25519-speccheck,
 cardano-base, cardano-ledger, ouroboros-consensus, cardano-node, Amaru, Cardano Blueprint); their texts are in
-[licenses/](licenses). The documents, schemas and scripts written for this directory are Apache-2.0, as their SPDX
-headers say. The licence of the coordinated repository the dataset moves to is an open question
-([PROPOSAL.md § 9](PROPOSAL.md#9-open-questions-for-the-group)).
+[licenses/](licenses). This directory, its documents, schemas, scripts and the dataset as compiled here, is
+licensed under the Apache License 2.0 ([LICENSE](LICENSE)). The licence of the coordinated repository the dataset
+moves to is an open question ([PROPOSAL.md § 9](PROPOSAL.md#9-open-questions-for-the-group)).
