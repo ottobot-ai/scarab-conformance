@@ -1,0 +1,50 @@
+{
+  "version": "0.1-draft",
+  "note": "What produced each expected value. A case names one of these ids in its `oracle` field. Tiers, strongest first: release-native (the release's own library, called directly), release-package (the released Haskell packages, called through a harness), source-construction (a construction read from pinned reference source, computed with a release library), reference-harness (a harness that repeats a reference function's body around the library's own helpers). No expected value is ever an alternative implementation's answer.",
+  "oracles": {
+    "libsodium-vrf-1.0.18-release": {
+      "tier": "release-native",
+      "what": "The libsodium of the cardano-node 11.1.3 and 11.2.4 release images, called through ctypes: crypto_sign_ed25519_verify_detached, crypto_vrf_ietfdraft03_verify, _proof_to_hash, _prove, _keypair_from_seed, crypto_generichash.",
+      "library": "libsodium-vrf-1.0.18 (IntersectMBO fork), the same Nix store path (1dnjshikhmski616kz21d7q6s16ibdhp) in both release images; libsodium.so.23.3.0 sha256 f1ea605c3d4736939ea220c79be559b8a05a99849cf13a4e652dfd98d46ace4d",
+      "releases": ["11.1.3", "11.2.4"],
+      "first_observed_by": "Scarab's fixtures, from a source build of IntersectMBO/libsodium dbb48cce5429cb6585c9034f002568964f1ce567 (ED25519_COMPAT off); every such row was run again through the release library by scripts/import_scarab.py and agreed",
+      "limits": "The node binary links libsodium statically; the shared object called here is the one in the image's closure under the same store path, not code extracted from the node binary. The Haskell layer (cardano-crypto-class) in front of these calls checks lengths only; that layer is the oracle `cardano-crypto-class-length`."
+    },
+    "cardano-crypto-class-length": {
+      "tier": "release-package",
+      "what": "Inputs of the wrong length never reach the native call: rawDeserialiseVerKeyDSIGN / rawDeserialiseSigDSIGN / the VRF proof and key deserialisers return Nothing. The expected outcome is `malformed`.",
+      "releases": ["11.1.3", "11.2.4"],
+      "limits": "On chain the CBOR decoder fixes these lengths first, so such a case is reachable only at the decoder (reachability `decoder`)."
+    },
+    "byron-donna-11.1.3": {
+      "tier": "release-package",
+      "what": "verifySignatureRaw and verifyRedeemSigRaw of the released cardano-crypto-wrapper 1.7.0.0, reaching the ed25519-donna verifier of crypton 1.0.6 through cardano-crypto 1.3.0, the versions the 11.1.3 binary links.",
+      "releases": ["11.1.3"],
+      "limits": "11.2.4 links cardano-crypto-wrapper 1.8.0.0, cardano-crypto 1.4.0 and crypton 1.1.5 (read from the binary's embedded package ids). Not yet re-observed at those versions, so these cases do not apply to 11.2.4 until they are."
+    },
+    "cardano-crypto-class-2.6.0.0-kes": {
+      "tier": "release-package",
+      "what": "verifyKES of Sum6KES Ed25519DSIGN Blake2b_256 from cardano-crypto-class 2.6.0.0, compiled with GHC 9.10.3 in a pinned Leios reference image; KES/Class.hs, Single.hs and Sum.hs are blob-identical to cardano-base 060819b59c184b951a54e3c563304983c53a3eac, the cardano-base of 11.1.3.",
+      "releases": ["11.1.3"],
+      "limits": "11.1.3 links cardano-crypto-class 2.5.1.0 and 11.2.4 links 2.6.0.1; the KES sources of 2.6.0.1 have not been compared. Static inspection of the 11.1.3 binary shows its SingleKES verify does not test the residual period, as this capture assumes."
+    },
+    "cardano-cli-11.1.3-keygen": {
+      "tier": "release-package",
+      "what": "cardano-cli node key-gen-KES of the 11.1.3 reference image, on throwaway sandbox keys: the seed of a depth-5 subtree, the root verification keys of both subtrees and the parent key Blake2b-256(vk0 || vk1). The parent hash was recomputed with the release libsodium.",
+      "releases": ["11.1.3"]
+    },
+    "praos-source-blake2b-release": {
+      "tier": "source-construction",
+      "what": "A byte construction read from pinned reference source and computed with the release libsodium's Blake2b: the Praos VRF input mkInputVRF = Blake2b-256(slot as 8 big-endian bytes || epoch nonce bytes, none for the neutral nonce); the leader value Blake2b-256(\"L\" || output) read as a big-endian natural; the nonce value Blake2b-256(Blake2b-256(\"N\" || output)).",
+      "source": "cardano-ledger f649f9751074d2ab3de033fc3912f29c9862c1f5, libs/cardano-protocol/src/Cardano/Protocol/Praos/VRF.hs (mkInputVRF, hashVRF, vrfLeaderValue, vrfNonceValue)",
+      "releases": ["11.1.3", "11.2.4"],
+      "limits": "Praos/VRF.hs is the same git blob (9aad095e) at the ledger of 11.1.3 (f649f975) and of 11.2.1 (29a7d656); the ledger of 11.2.4 itself has not been compared. Not a call into the node's Haskell code. To be upgraded by a harness that calls mkInputVRF, vrfLeaderValue and vrfNonceValue of the released cardano-protocol package."
+    },
+    "cardano-ledger-f649f975-leader-harness": {
+      "tier": "reference-harness",
+      "what": "splitLn, taylorExpCmp, mkActiveSlotCoeff and activeSlotLog of the installed cardano-ledger-core (source-identical to cardano-ledger f649f9751074d2ab3de033fc3912f29c9862c1f5, the ledger of 11.1.3), with the body of checkLeaderNatValue repeated because its package is not in the oracle image.",
+      "releases": ["11.1.3"],
+      "limits": "Cardano/Ledger/BaseTypes.hs, which holds FixedPoint, ActiveSlotCoeff and activeSlotLog, is a different git blob at the 11.2.1 ledger (29a7d656) than at f649f975, so these cases are not claimed for 11.2 until re-observed. The repeated body is the weakest link; to be replaced by a call to the released checkLeaderNatValue, and re-observed for the ledger of 11.2.4."
+    }
+  }
+}
